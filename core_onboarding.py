@@ -108,14 +108,8 @@ class CoreOnboarding:
         try:
             self._hide_keyboard_safely(activity, field)
             if mode == "pro":
-                payload=self._verify_license_key(str(key or "").strip())
-                if not payload or payload.get("user_id") not in ("0", str(self._get_my_id())):
-                    self._toast("Ключ не прошёл проверку", error=True); return False
-                expires=int(payload.get("expires_at", 0) or 0)
-                if expires and int(time.time()) >= expires:
-                    self._toast("Срок ключа истёк", error=True); return False
-                self.set_setting("nc_license_key", str(key).strip())
-                self.set_setting("nc_license_tier", "pro")
+                self._activate_license_remote(key, "", lambda: next_step(True, key))
+                return True
             elif mode == "lite":
                 self.set_setting("nc_license_tier", "lite")
                 for mid, meta in CLOUD_REGISTRY.items():
