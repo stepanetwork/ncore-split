@@ -25,7 +25,7 @@ if not isinstance(globals().get("_NC_SECRET_SALT"), bytes):
     _NC_SECRET_SALT = b"\x4e\x55\x4c\x4c\x43\x4f\x52\x45\x5f\x56\x4d\x5f\x32\x30\x32\x36"
 
 if not callable(globals().get("_nc_derive_key")):
-    def _nc_derive_key(author_str=None, id_str=None):
+    def _nc_derive_key(author_str="stepanetwork", id_str="nullcore-hub"):
         author = globals().get("__author__", "") if author_str is None else author_str
         plugin_id = globals().get("__id__", "") if id_str is None else id_str
         seed = f"{plugin_id}::{author}::NULLCORE_SHIELD".encode("utf-8")
@@ -45,7 +45,7 @@ if not callable(globals().get("_nc_xor_stream")):
 if not callable(globals().get("_nc_encrypt_module_only")):
     def _nc_encrypt_module_only(code_str):
         compressed = zlib.compress(str(code_str).encode("utf-8"), level=9)
-        encrypted = _nc_xor_stream(compressed, _nc_derive_key())
+        encrypted = _nc_xor_stream(compressed, _nc_derive_key("stepanetwork", "nullcore-hub"))
         return "NC_MOD_ENC::" + base64.b85encode(encrypted).decode("ascii")
 
 if not callable(globals().get("_nc_decrypt_module_text")):
@@ -56,7 +56,7 @@ if not callable(globals().get("_nc_decrypt_module_text")):
         payload = value.split("NC_MOD_ENC::", 1)[1]
         payload = payload.replace("\n", "").replace("\r", "").replace(" ", "")
         encrypted = base64.b85decode(payload)
-        compressed = _nc_xor_stream(encrypted, _nc_derive_key())
+        compressed = _nc_xor_stream(encrypted, _nc_derive_key("stepanetwork", "nullcore-hub"))
         return zlib.decompress(compressed).decode("utf-8")
 
 # Keep legacy callers working while the module code uses the explicit helpers.
