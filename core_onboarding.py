@@ -899,7 +899,7 @@ class CoreOnboarding:
                     if is_pro:
                         self.set_setting("nc_license_tier", "pro")
                         self.set_setting("nc_license_key", entered_key)
-                        hint_badge_tv.setText(f"💎 PRO АКТИВИРОВАН [{entered_key}]")
+                        hint_badge_tv.setText("💎 PRO АКТИВИРОВАН")
                     else:
                         self.set_setting("nc_license_tier", "lite")
                         for m_id, meta in CLOUD_REGISTRY.items():

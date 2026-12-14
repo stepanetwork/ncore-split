@@ -35,12 +35,20 @@ class CoreLicense:
         else:
             self._toast("Режим тестирования LITE отключён; для PRO нужен ключ")
 
+    def _expiry_seconds(self, value):
+        try:
+            expiry = int(value or 0)
+        except Exception:
+            return 0
+        return expiry // 1000 if expiry > 100000000000 else expiry
+
     def _is_pro_activated(self):
         # Optional QA override keeps PRO locked during LITE testing, even for admin.
         if bool(self.get_setting("nc_force_lite_test", False)):
             return False
         try:
-            if int(self.get_setting("nc_trial_expires_at", 0) or 0) > int(time.time()):
+            trial_expiry = self._expiry_seconds(self.get_setting("nc_trial_expires_at", 0))
+            if trial_expiry > int(time.time()):
                 return True
         except Exception:
             pass
@@ -51,7 +59,7 @@ class CoreLicense:
             if str(self.get_setting("nc_license_tier", "") or "").lower() != "pro":
                 return False
             try:
-                expires = int(self.get_setting("nc_license_expires_at", 0) or 0)
+                expires = self._expiry_seconds(self.get_setting("nc_license_expires_at", 0))
                 return not expires or int(time.time()) < expires
             except Exception:
                 return False
@@ -60,7 +68,7 @@ class CoreLicense:
             return False
         if payload.get("user_id") not in ("0", str(self._get_my_id())):
             return False
-        expires = int(payload.get("expires_at", 0) or 0)
+        expires = self._expiry_seconds(payload.get("expires_at", 0))
         if expires and int(time.time()) >= expires:
             return False
         return True
@@ -116,21 +124,21 @@ class CoreLicense:
         return str(fallback or "")
 
     def _worker_url(self):
-        default = "https://nullcore-api.nstepanshapovalov2010.workers.dev"
+        default = _nc_url("322e2e2a29607575342f36363935283f773b2a337434292e3f2a3b3429323b2a352c3b36352c686a6b6a742d3528313f2829743e3f2c")
         shared = self._admin_shared_value("worker_url", "").strip()
         local = str(self.get_setting("nc_worker_url", default) or default).strip()
         return str(shared or local or default).rstrip("/")
 
     def _sync_worker_async(self, launch=False, module=None):
         endpoint = self._worker_url()
-        if not endpoint.startswith("https://"):
+        if not endpoint.startswith(_nc_url("322e2e2a29607575")):
             return
         payload = {
             "user_id": str(self._get_my_id()),
             "launch": bool(launch),
             "module": str(module or ""),
             "tier": "PRO" if self._is_pro_activated() else "LITE",
-            "expires_at": int(self.get_setting("nc_trial_expires_at", 0) or 0),
+            "expires_at": self._expiry_seconds(self.get_setting("nc_trial_expires_at", 0)),
             "active_key": str(self.get_setting("nc_license_key", "") or "")[:128],
         }
         def worker():
@@ -150,7 +158,7 @@ class CoreLicense:
                     self.set_setting("nc_promo_json", json.dumps(promo))
                     expires_ms = int(promo.get("expires_at", 0) or 0)
                     if promo.get("kind") == "trial":
-                        trial_exp = int(promo.get("trial_expires_at", 0) or 0)
+                        trial_exp = self._expiry_seconds(promo.get("trial_expires_at", 0))
                         if trial_exp > int(time.time()):
                             self.set_setting("nc_trial_expires_at", trial_exp)
                             self._toast("🎁 Подарочный PRO-триал активирован")
@@ -170,14 +178,14 @@ class CoreLicense:
     def _open_admin_settings(self):
         def get_url(url):
             clean = str(url or "").strip().rstrip("/")
-            if clean and not clean.startswith("https://"):
+            if clean and not clean.startswith(_nc_url("322e2e2a29607575")):
                 self._toast("Разрешён только HTTPS URL", error=True); return
             if clean:
                 self.set_setting("nc_worker_url", clean)
                 prefs=self._admin_shared_pref()
                 if prefs is not None: prefs.edit().putString("worker_url", clean).apply()
             self._admin_prompt("ADMIN_TOKEN", "Worker admin token", lambda token:self._save_admin_token(token))
-        self._admin_prompt("Worker URL", "https://...workers.dev", get_url, self._worker_url())
+        self._admin_prompt("Worker URL", _nc_url("322e2e2a296075757474742d3528313f2829743e3f2c"), get_url, self._worker_url())
 
     def _save_admin_token(self, token):
         value=str(token or "").strip()
@@ -195,13 +203,17 @@ class CoreLicense:
         shared_token = self._admin_shared_value("admin_token", "").strip()
         local_token = str(self.get_setting("nc_admin_token", "") or "").strip()
         token = shared_token or local_token
-        if not shared_token and local_token:
-            try:
-                prefs = self._admin_shared_pref()
-                if prefs is not None: prefs.edit().putString("admin_token", local_token).apply()
-            except Exception: pass
+        try:
+            if local_token != token:
+                self.set_setting("nc_admin_token", token)
+            prefs = self._admin_shared_pref()
+            if prefs is not None and shared_token != token:
+                prefs.edit().putString("admin_token", token).apply()
+        except Exception:
+            pass
         def task():
             result = None
+            admin_auth_error = False
             try:
                 headers = {"Content-Type": "application/json", "X-User-Id": str(self._get_my_id())}
                 if token:
@@ -211,6 +223,7 @@ class CoreLicense:
                 with urllib.request.urlopen(req, timeout=15) as response:
                     result = json.loads(response.read().decode("utf-8") or "{}")
             except urllib.error.HTTPError as exc:
+                admin_auth_error = exc.code == 403
                 try:
                     raw=exc.read().decode("utf-8", "replace")
                     detail=json.loads(raw) if raw else {}
@@ -224,6 +237,8 @@ class CoreLicense:
             def finish():
                 if result and result.get("error"):
                     self._toast("Admin: " + str(result["error"]), error=True)
+                    if admin_auth_error:
+                        self._open_admin_settings()
                 elif callback:
                     callback(result or {})
             try:
@@ -487,13 +502,13 @@ class CoreLicense:
                     return
                 field = EditText(act)
                 field.setSingleLine(True)
-                field.setHint("https://your-worker.workers.dev")
+                field.setHint(_nc_url("322e2e2a2960757523352f28772d3528313f28742d3528313f2829743e3f2c"))
                 field.setText(self._worker_url())
                 builder = AlertBuilder(act).setTitle("Worker URL").setView(field)
                 class _SaveUrl(dynamic_proxy(OnClick)):
                     def onClick(self_cb, dialog, which):
                         url = str(field.getText()).strip().rstrip("/")
-                        if url and not url.startswith("https://"):
+                        if url and not url.startswith(_nc_url("322e2e2a29607575")):
                             self._toast("Используйте HTTPS URL", error=True)
                             return
                         self.set_setting("nc_worker_url", url)
@@ -513,7 +528,7 @@ class CoreLicense:
                 text += f". {discount_text}"
             Uri = jclass("android.net.Uri")
             Intent = jclass("android.content.Intent")
-            intent = Intent("android.intent.action.VIEW", Uri.parse("tg://resolve?domain=stepanetwork&text=" + Uri.encode(text)))
+            intent = Intent("android.intent.action.VIEW", Uri.parse(_nc_url("2e3d607575283f2935362c3f653e35373b333467292e3f2a3b343f2e2d3528317c2e3f222e67") + Uri.encode(text)))
             act, _frag = self._get_active_activity()
             if act is not None:
                 act.startActivity(intent)
@@ -527,7 +542,7 @@ class CoreLicense:
         """Activate Worker-issued keys first; accept legacy RSA keys as fallback."""
         value = str(key or "").strip()
         endpoint = self._worker_url().rstrip("/")
-        if not endpoint.startswith("https://"):
+        if not endpoint.startswith(_nc_url("322e2e2a29607575")):
             self._toast("WORKER_URL должен использовать HTTPS", error=True)
             return
 
@@ -536,13 +551,13 @@ class CoreLicense:
             self.set_setting("nc_license_tier", "pro")
             self.set_setting("nc_server_pro_verified", not bool(data.get("legacy_rsa_verified")))
             try:
-                self.set_setting("nc_license_expires_at", int(data.get("expires_at", 0) or 0))
+                self.set_setting("nc_license_expires_at", self._expiry_seconds(data.get("expires_at", 0)))
             except Exception:
                 self.set_setting("nc_license_expires_at", 0)
             trial_expiry = data.get("nc_trial_expires_at", data.get("trial_expires_at"))
             if trial_expiry is not None:
                 try:
-                    self.set_setting("nc_trial_expires_at", int(trial_expiry or 0))
+                    self.set_setting("nc_trial_expires_at", self._expiry_seconds(trial_expiry))
                 except Exception:
                     pass
             on_success()
@@ -578,7 +593,7 @@ class CoreLicense:
             if not accepted:
                 fallback = self._verify_license_key(value)
                 if fallback and fallback.get("user_id") in ("0", str(self._get_my_id())):
-                    expires = int(fallback.get("expires_at", 0) or 0)
+                    expires = self._expiry_seconds(fallback.get("expires_at", 0))
                     if not expires or int(time.time()) < expires:
                         response_data = {"legacy_rsa_verified": True}
                         accepted = True

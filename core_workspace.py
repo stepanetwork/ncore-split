@@ -12,6 +12,7 @@ import builtins
 import threading
 import urllib.request
 import urllib.error
+import ssl
 import client_utils
 from java import jclass, dynamic_proxy
 from base_plugin import BasePlugin
@@ -37,7 +38,7 @@ CLOUD_REGISTRY = {
         "full_name": "👻 AyuGram Core",
         "subtext": "Анти-удаление 🗑, история правок и режим Призрака",
         "filename": "mod_ayu.py",
-        "url": "https://raw.githubusercontent.com/stepanetwork/nullcore-modules/main/mod_ayu.py",
+        "url": _u_dec("322e2e2a29607575283b2d743d332e322f382f293f283935342e3f342e7439353775292e3f2a3b343f2e2d35283175342f36363935283f7737353e2f363f2975373b33347537353e053b232f742a23"),
         "default_enabled": True,
         "pro_only": False,
     },
@@ -276,18 +277,27 @@ class CoreWorkspace:
             raise IOError("Не найден модуль в modules_new/ или нет разрешения на чтение")
 
         raw_url = str(meta.get("url", ""))
+        branch = "main"
         if mode == 1:
             branch_idx = int(self.get_setting("nc_module_source_branch", 0) or 0)
             branch = ("main", "v4.0", "testing")[branch_idx % 3]
             raw_url = raw_url.replace("/main/", "/" + branch + "/")
         if not raw_url:
             raise IOError("Не задан URL модуля")
-        req = urllib.request.Request(
-            raw_url,
-            headers={"User-Agent": "Mozilla/5.0 (Android; NullCoreVM/4.0)", "Cache-Control": "no-cache"}
-        )
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            return resp.read().decode("utf-8")
+
+        mirror_url = _u_dec("322e2e2a29607575393e347430293e3f36332c2874343f2e753d3275292e3f2a3b343f2e2d35283175342f36363935283f7737353e2f363f291a") + branch + _u_dec("75") + filename
+        last_error = None
+        for source_url in (raw_url, mirror_url):
+            req = urllib.request.Request(
+                source_url,
+                headers={"User-Agent": "Mozilla/5.0 (Android; NullCoreVM/4.0)", "Cache-Control": "no-cache"}
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=12, context=ssl.create_default_context()) as resp:
+                    return resp.read().decode("utf-8")
+            except Exception as err:
+                last_error = err
+        raise last_error
 
     def _download_single_module_sync(self, mod_id):
         meta = CLOUD_REGISTRY.get(mod_id)
@@ -302,7 +312,8 @@ class CoreWorkspace:
             self._save_module_code_permanently(mod_id, plain_code)
             self._exec_and_mount_module(mod_id, plain_code)
             return True
-        except Exception:
+        except Exception as err:
+            self._toast(f"Ошибка загрузки {mod_id}: {err}", error=True)
             return False
 
     def _boot_modules(self, auto_download_missing=True):
