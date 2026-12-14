@@ -1282,6 +1282,13 @@ class CoreUI:
                 items.append(Text(text="☁️ Worker URL: " + (self._worker_url() or "локальный режим"), on_click=self._prompt_worker_url))
             if Selector is not None:
                 items.append(Selector(
+                    key="nc_core_source_mode",
+                    text="Источник ядра",
+                    default=0,
+                    items=["GitHub · ncore-split/main", "Локально · ncore_split"],
+                    on_change=lambda val=None: self._set_core_source_mode(val)
+                ))
+                items.append(Selector(
                     key="nc_module_source_mode",
                     text="Источник модулей",
                     default=0,
