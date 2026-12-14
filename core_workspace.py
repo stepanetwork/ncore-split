@@ -142,6 +142,18 @@ class CoreWorkspace:
                 pass
         self.loaded_modules.clear()
 
+    def _set_core_source_mode(self, value):
+        try:
+            mode = 1 if int(value or 0) == 1 else 0
+            path = os.path.join(_core_paths(), "core_source_mode")
+            with open(path + ".tmp", "w", encoding="utf-8") as stream:
+                stream.write(str(mode))
+            os.replace(path + ".tmp", path)
+            self.set_setting("nc_core_source_mode", mode)
+            self._toast("Источник ядра: локальная разработка" if mode else "Источник ядра: GitHub")
+        except Exception as exc:
+            self._toast("Не удалось сохранить источник ядра: " + str(exc), error=True)
+
     def _init_storage_dir(self):
         try:
             ApplicationLoader = jclass("org.telegram.messenger.ApplicationLoader")
@@ -614,6 +626,11 @@ class CoreWorkspace:
                     edit_field.setText("")
                     if hasattr(enter_view, "hideTopPanel"):
                         enter_view.hideTopPanel()
+                except Exception:
+                    pass
+                try:
+                    act, _ = self._get_active_activity()
+                    self._hide_keyboard_safely(act, edit_field)
                 except Exception:
                     pass
             client_utils.run_on_ui_thread(_clear_ui)
