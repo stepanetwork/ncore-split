@@ -773,3 +773,420 @@ class CoreWorkspace:
                 if hasattr(mod, "on_incoming_messages"):
                     mod.on_incoming_messages(new_incoming, dialog_id, messages_list)
 
+
+
+    def _open_module_workspace(self, initial_module=None):
+        """Open module settings in movable, resizable floating windows."""
+        try:
+            act, _frag = self._get_active_activity()
+            if act is None:
+                self._toast("Workspace недоступен без активного экрана", error=True)
+                return
+            Frame = jclass("android.widget.FrameLayout")
+            Linear = jclass("android.widget.LinearLayout")
+            Scroll = jclass("android.widget.ScrollView")
+            Horizontal = jclass("android.widget.HorizontalScrollView")
+            TV = jclass("android.widget.TextView")
+            View = jclass("android.view.View")
+            Gravity = jclass("android.view.Gravity")
+            Color = jclass("android.graphics.Color")
+            Shape = jclass("android.graphics.drawable.GradientDrawable")
+            Click = jclass("android.view.View$OnClickListener")
+            Touch = jclass("android.view.View$OnTouchListener")
+            dm = act.getResources().getDisplayMetrics()
+            density = float(dm.density)
+            sw, sh = int(dm.widthPixels), int(dm.heightPixels)
+            dp = lambda n: int(float(n) * density + 0.5)
+            root = act.getWindow().getDecorView()
+            overlay = Frame(act)
+            overlay.setClickable(True)
+            overlay.setFocusable(True)
+            overlay.setBackgroundColor(Color.argb(248, 9, 9, 13))
+            try:
+                overlay.setElevation(float(dp(44)))
+                overlay.setTranslationZ(float(dp(44)))
+            except Exception:
+                pass
+            root.addView(overlay, Frame.LayoutParams(-1, -1))
+            overlay.bringToFront()
+
+            modules = [
+                ("trololo", "Trololo", "trololo"),
+                ("ayucore", "AyuCore", "ayu"),
+                ("autoroll", "AutoRoll", "autoroll"),
+                ("friends", "Friends", "trololo"),
+            ]
+            windows = {}
+            canvas = Frame(act)
+            overlay.addView(canvas, Frame.LayoutParams(-1, -1))
+            top = Linear(act)
+            top.setOrientation(Linear.HORIZONTAL)
+            top.setGravity(Gravity.CENTER_VERTICAL)
+            top.setPadding(dp(14), dp(8), dp(10), dp(8))
+            top.setBackgroundColor(_safe_color("#F409090D"))
+            title = TV(act)
+            title.setText("◈  Module Workspace")
+            title.setTextColor(Color.WHITE)
+            title.setTextSize(16)
+            title.setTypeface(None, 1)
+            title.setLayoutParams(Linear.LayoutParams(0, -2, 1.0))
+            top.addView(title)
+            close = TV(act)
+            close.setText("✕")
+            close.setTextColor(_safe_color("#8A8A96"))
+            close.setTextSize(18)
+            close.setPadding(dp(12), dp(4), dp(4), dp(4))
+            top.addView(close)
+            top_lp = Frame.LayoutParams(-1, -2, Gravity.TOP)
+            overlay.addView(top, top_lp)
+
+            dock_scroll = Horizontal(act)
+            dock_scroll.setHorizontalScrollBarEnabled(False)
+            dock = Linear(act)
+            dock.setOrientation(Linear.HORIZONTAL)
+            dock.setPadding(dp(8), dp(6), dp(8), dp(6))
+            dock_scroll.addView(dock)
+            dock_lp = Frame.LayoutParams(-1, -2, Gravity.BOTTOM)
+            overlay.addView(dock_scroll, dock_lp)
+
+            max_w = max(dp(220), min(dp(360), sw - dp(28)))
+            max_h = max(dp(220), min(dp(430), sh - dp(150)))
+            min_w, min_h = min(dp(220), max_w), min(dp(180), max_h)
+
+            def _save_geometry(module_id, window):
+                try:
+                    lp = window.getLayoutParams()
+                    self.set_setting("nc_workspace_%s_x" % module_id, int(lp.leftMargin))
+                    self.set_setting("nc_workspace_%s_y" % module_id, int(lp.topMargin))
+                    self.set_setting("nc_workspace_%s_w" % module_id, int(lp.width))
+                    self.set_setting("nc_workspace_%s_h" % module_id, int(lp.height))
+                except Exception:
+                    pass
+
+            def _focus(module_id):
+                item = windows.get(module_id)
+                if item:
+                    try:
+                        item["view"].bringToFront()
+                        item["view"].setElevation(float(dp(18)))
+                        item["view"].setTranslationZ(float(dp(18)))
+                    except Exception:
+                        pass
+
+            def _open_window(module_id, label, cloud_id):
+                if module_id in windows:
+                    _focus(module_id)
+                    return
+                mod = self.loaded_modules.get(cloud_id)
+                if module_id == "friends" and mod is not None and hasattr(mod, "_load_friends"):
+                    try:
+                        mod._load_friends()
+                    except Exception:
+                        pass
+                elif module_id == "autoroll" and mod is not None and hasattr(mod, "_load_roll_stats"):
+                    try:
+                        mod._load_roll_stats()
+                    except Exception:
+                        pass
+                shell = Frame(act)
+                shell_bg = Shape()
+                shell_bg.setShape(Shape.RECTANGLE)
+                shell_bg.setColor(_safe_color("#FF111117"))
+                shell_bg.setCornerRadius(float(dp(15)))
+                shell_bg.setStroke(dp(1), _safe_color("#23232F"))
+                shell.setBackground(shell_bg)
+                shell.setClipToOutline(True)
+                try:
+                    shell.setElevation(float(dp(18)))
+                except Exception:
+                    pass
+                w = int(self.get_setting("nc_workspace_%s_w" % module_id, max_w))
+                h = int(self.get_setting("nc_workspace_%s_h" % module_id, min(max_h, dp(340))))
+                w = max(min_w, min(max_w, w))
+                h = max(min_h, min(max_h, h))
+                x = int(self.get_setting("nc_workspace_%s_x" % module_id, max(dp(8), (sw - w) // 2)))
+                y = int(self.get_setting("nc_workspace_%s_y" % module_id, max(dp(60), (sh - h) // 2)))
+                x = max(0, min(max(0, sw - w), x))
+                y = max(dp(42), min(max(dp(42), sh - h - dp(48)), y))
+                shell_lp = Frame.LayoutParams(w, h)
+                shell_lp.gravity = Gravity.TOP | Gravity.LEFT
+                shell_lp.leftMargin, shell_lp.topMargin = x, y
+                shell.setLayoutParams(shell_lp)
+
+                body = Linear(act)
+                body.setOrientation(Linear.VERTICAL)
+                body.setPadding(dp(10), dp(8), dp(10), dp(8))
+                shell.addView(body, Frame.LayoutParams(-1, -1))
+                bar = Linear(act)
+                bar.setOrientation(Linear.HORIZONTAL)
+                bar.setGravity(Gravity.CENTER_VERTICAL)
+                heading = TV(act)
+                heading.setText(label)
+                heading.setTextColor(Color.WHITE)
+                heading.setTextSize(14)
+                heading.setTypeface(None, 1)
+                heading.setLayoutParams(Linear.LayoutParams(0, -2, 1.0))
+                bar.addView(heading)
+                minimize = TV(act)
+                minimize.setText("—")
+                minimize.setTextColor(_safe_color("#8A8A96"))
+                minimize.setPadding(dp(8), dp(3), dp(8), dp(3))
+                bar.addView(minimize)
+                body.addView(bar)
+
+                scroll = Scroll(act)
+                scroll.setVerticalScrollBarEnabled(False)
+                scroll.setLayoutParams(Linear.LayoutParams(-1, 0, 1.0))
+                contents = Linear(act)
+                contents.setOrientation(Linear.VERTICAL)
+                scroll.addView(contents)
+                body.addView(scroll)
+                resize = TV(act)
+                resize.setText("◢")
+                resize.setTextColor(_safe_color("#00A896"))
+                resize.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL)
+                resize.setPadding(0, dp(2), dp(2), 0)
+                body.addView(resize, Linear.LayoutParams(-1, dp(20)))
+                windows[module_id] = {"view": shell, "scroll": scroll, "contents": contents, "minimize": minimize}
+                canvas.addView(shell)
+                _focus(module_id)
+
+                if mod is None or not hasattr(mod, "get_settings_items"):
+                    info = TV(act)
+                    info.setText("Модуль выключен или ещё не загружен. Включите его в Bento и откройте Workspace снова.")
+                    info.setTextColor(_safe_color("#8A8A96"))
+                    info.setTextSize(12)
+                    info.setPadding(dp(6), dp(12), dp(6), dp(8))
+                    contents.addView(info)
+                else:
+                    try:
+                        raw_items = list(mod.get_settings_items() or [])
+                        if module_id == "trololo":
+                            raw_items = [it for it in raw_items if "Френдлист" not in str(getattr(it, "text", "") or "")]
+                        elif module_id == "friends":
+                            selected, started = [], False
+                            for it in raw_items:
+                                if "Френдлист" in str(getattr(it, "text", "") or ""):
+                                    started = True
+                                if started:
+                                    selected.append(it)
+                            raw_items = selected
+                        rendered = 0
+                        for setting in raw_items:
+                            text = str(getattr(setting, "text", "") or "").strip()
+                            kind = type(setting).__name__
+                            if not text or kind == "Divider":
+                                continue
+                            if kind == "Header":
+                                row = TV(act)
+                                row.setText(text)
+                                row.setTextColor(_safe_color("#00A896"))
+                                row.setTextSize(12)
+                                row.setPadding(dp(4), dp(10), dp(4), dp(4))
+                                contents.addView(row)
+                                continue
+                            row = Linear(act)
+                            row.setOrientation(Linear.HORIZONTAL)
+                            row.setGravity(Gravity.CENTER_VERTICAL)
+                            row.setPadding(dp(8), dp(7), dp(8), dp(7))
+                            row_bg = Shape()
+                            row_bg.setShape(Shape.RECTANGLE)
+                            row_bg.setColor(_safe_color("#111117"))
+                            row_bg.setStroke(dp(1), _safe_color("#23232F"))
+                            row_bg.setCornerRadius(float(dp(10)))
+                            row.setBackground(row_bg)
+                            row_lp = Linear.LayoutParams(-1, -2)
+                            row_lp.bottomMargin = dp(5)
+                            contents.addView(row, row_lp)
+                            label_tv = TV(act)
+                            label_tv.setText(text)
+                            label_tv.setTextColor(Color.WHITE)
+                            label_tv.setTextSize(12)
+                            label_tv.setLayoutParams(Linear.LayoutParams(0, -2, 1.0))
+                            row.addView(label_tv)
+                            if kind == "Switch":
+                                key = getattr(setting, "key", None)
+                                default = bool(getattr(setting, "default", False))
+                                current = bool(self.get_setting(key, default)) if key else default
+                                callback = getattr(setting, "on_change", None)
+                                def _make_toggle(k=key, initial=current, cb=callback):
+                                    state = {"on": initial}
+                                    value = TV(act)
+                                    def update():
+                                        value.setText("ON" if state["on"] else "OFF")
+                                        value.setTextColor(_safe_color("#00A896" if state["on"] else "#8A8A96"))
+                                    update()
+                                    class Toggle(dynamic_proxy(Click)):
+                                        def onClick(self_cb, view):
+                                            new_value = not state["on"]
+                                            try:
+                                                if cb is not None and cb(bool(new_value)) is False:
+                                                    return
+                                                if k:
+                                                    self.set_setting(k, bool(new_value))
+                                                state["on"] = new_value
+                                                update()
+                                            except Exception as exc:
+                                                self._toast("Настройка: " + str(exc), error=True)
+                                    value.setOnClickListener(Toggle())
+                                    return value
+                                row.addView(_make_toggle())
+                            elif kind == "Selector":
+                                key = getattr(setting, "key", None)
+                                options = list(getattr(setting, "items", []) or [])
+                                default = int(getattr(setting, "default", 0) or 0)
+                                idx = int(self.get_setting(key, default)) if key else default
+                                if options:
+                                    idx %= len(options)
+                                    selector = TV(act)
+                                    def update_selector(v=selector, i=idx, opts=options):
+                                        v.setText(str(opts[i]) + "  ›")
+                                        v.setTextColor(_safe_color("#00A896"))
+                                        v.setTextSize(11)
+                                    update_selector()
+                                    callback = getattr(setting, "on_change", None)
+                                    def _make_select_next(setting_key=key, setting_default=default, choices=options, view_ref=selector, on_change=callback):
+                                        class SelectNext(dynamic_proxy(Click)):
+                                            def onClick(self_cb, view):
+                                                idx = (int(self.get_setting(setting_key, setting_default)) + 1) % len(choices) if setting_key else (setting_default + 1) % len(choices)
+                                                if setting_key:
+                                                    self.set_setting(setting_key, idx)
+                                                update_selector(view_ref, idx, choices)
+                                                try:
+                                                    if on_change is not None:
+                                                        on_change(idx)
+                                                except Exception:
+                                                    pass
+                                        return SelectNext()
+                                    selector.setOnClickListener(_make_select_next())
+                                    row.addView(selector)
+                            else:
+                                callback = getattr(setting, "on_click", None)
+                                if callback is not None:
+                                    class ItemClick(dynamic_proxy(Click)):
+                                        def onClick(self_cb, view):
+                                            try:
+                                                callback(label_tv)
+                                            except Exception as exc:
+                                                self._toast("Действие: " + str(exc), error=True)
+                                    row.setOnClickListener(ItemClick())
+                                    row.setClickable(True)
+                            rendered += 1
+                        if not rendered:
+                            empty = TV(act)
+                            empty.setText("Для этого модуля нет доступных настроек.")
+                            empty.setTextColor(_safe_color("#8A8A96"))
+                            empty.setTextSize(12)
+                            contents.addView(empty)
+                    except Exception as exc:
+                        error = TV(act)
+                        error.setText("Не удалось загрузить настройки: " + str(exc))
+                        error.setTextColor(_safe_color("#8A8A96"))
+                        error.setTextSize(12)
+                        contents.addView(error)
+
+                drag = {"sx": 0.0, "sy": 0.0, "x": x, "y": y}
+                class DragWindow(dynamic_proxy(Touch)):
+                    def onTouch(self_cb, view, event):
+                        try:
+                            action = int(event.getActionMasked())
+                            if action == 0:
+                                _focus(module_id)
+                                drag["sx"], drag["sy"] = float(event.getRawX()), float(event.getRawY())
+                                lp = shell.getLayoutParams()
+                                drag["x"], drag["y"] = int(lp.leftMargin), int(lp.topMargin)
+                                return True
+                            if action == 2:
+                                dx = int(float(event.getRawX()) - drag["sx"])
+                                dy = int(float(event.getRawY()) - drag["sy"])
+                                lp = shell.getLayoutParams()
+                                lp.leftMargin = max(0, min(max(0, sw - int(lp.width)), drag["x"] + dx))
+                                lp.topMargin = max(dp(42), min(max(dp(42), sh - int(lp.height) - dp(48)), drag["y"] + dy))
+                                shell.setLayoutParams(lp)
+                                return True
+                            if action == 1:
+                                _save_geometry(module_id, shell)
+                                return True
+                        except Exception:
+                            return False
+                        return True
+                bar.setOnTouchListener(DragWindow())
+
+                size_state = {"sx": 0.0, "sy": 0.0, "w": w, "h": h}
+                class ResizeWindow(dynamic_proxy(Touch)):
+                    def onTouch(self_cb, view, event):
+                        try:
+                            action = int(event.getActionMasked())
+                            if action == 0:
+                                _focus(module_id)
+                                size_state["sx"], size_state["sy"] = float(event.getRawX()), float(event.getRawY())
+                                lp = shell.getLayoutParams()
+                                size_state["w"], size_state["h"] = int(lp.width), int(lp.height)
+                                return True
+                            if action == 2:
+                                dx = int(float(event.getRawX()) - size_state["sx"])
+                                dy = int(float(event.getRawY()) - size_state["sy"])
+                                lp = shell.getLayoutParams()
+                                lp.width = max(min_w, min(max_w, size_state["w"] + dx))
+                                lp.height = max(min_h, min(max_h, size_state["h"] + dy))
+                                shell.setLayoutParams(lp)
+                                return True
+                            if action == 1:
+                                _save_geometry(module_id, shell)
+                                return True
+                        except Exception:
+                            return False
+                        return True
+                resize.setOnTouchListener(ResizeWindow())
+
+                class Minimize(dynamic_proxy(Click)):
+                    def onClick(self_cb, view):
+                        if scroll.getVisibility() == View.VISIBLE:
+                            scroll.setVisibility(View.GONE)
+                            resize.setVisibility(View.GONE)
+                            minimize.setText("□")
+                        else:
+                            scroll.setVisibility(View.VISIBLE)
+                            resize.setVisibility(View.VISIBLE)
+                            minimize.setText("—")
+                minimize.setOnClickListener(Minimize())
+
+            for module_id, label, cloud_id in modules:
+                tab = TV(act)
+                tab.setText(label)
+                tab.setTextColor(_safe_color("#FFFFFF"))
+                tab.setTextSize(12)
+                tab.setGravity(Gravity.CENTER)
+                tab.setPadding(dp(13), dp(8), dp(13), dp(8))
+                tab_bg = Shape()
+                tab_bg.setShape(Shape.RECTANGLE)
+                tab_bg.setColor(_safe_color("#111117"))
+                tab_bg.setStroke(dp(1), _safe_color("#23232F"))
+                tab_bg.setCornerRadius(float(dp(12)))
+                tab.setBackground(tab_bg)
+                tab_lp = Linear.LayoutParams(-2, -2)
+                tab_lp.rightMargin = dp(6)
+                dock.addView(tab, tab_lp)
+                class OpenTab(dynamic_proxy(Click)):
+                    def onClick(self_cb, view):
+                        _open_window(module_id, label, cloud_id)
+                tab.setOnClickListener(OpenTab())
+
+            class CloseWorkspace(dynamic_proxy(Click)):
+                def onClick(self_cb, view):
+                    for module_id, item in list(windows.items()):
+                        _save_geometry(module_id, item["view"])
+                    try:
+                        root.removeView(overlay)
+                    except Exception:
+                        pass
+            close.setOnClickListener(CloseWorkspace())
+            if initial_module:
+                for module_id, label, cloud_id in modules:
+                    if module_id == initial_module or cloud_id == initial_module:
+                        _open_window(module_id, label, cloud_id)
+                        break
+            return overlay
+        except Exception as exc:
+            self._toast("Не удалось открыть Workspace: " + str(exc), error=True)
+            return None

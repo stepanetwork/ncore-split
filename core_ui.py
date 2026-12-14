@@ -66,8 +66,8 @@ class CoreUI:
 
             neon_palette = [
                 (5, 5, 7),
-                (56, 189, 248),
-                (0, 216, 255),
+                (0, 119, 145),
+                (0, 168, 150),
                 (142, 142, 152),
                 (255, 255, 255),
             ]
@@ -85,7 +85,7 @@ class CoreUI:
             menu_overlay = FrameLayout(activity)
             menu_overlay.setClickable(True)
             menu_overlay.setFocusable(True)
-            menu_overlay.setBackgroundColor(Color.argb(224, 5, 5, 7))
+            menu_overlay.setBackgroundColor(Color.argb(248, 9, 9, 13))
             menu_overlay.setAlpha(0.0)
 
             edge_views = []
@@ -129,14 +129,14 @@ class CoreUI:
                 shell = FrameLayout(activity)
                 sh_bg = GradientDrawable()
                 sh_bg.setShape(GradientDrawable.RECTANGLE)
-                sh_bg.setColor(_safe_color("#D90B0B0F"))
+                sh_bg.setColor(_safe_color("#F409090D"))
                 sh_bg.setStroke(dp(1), _safe_color("#33FFFFFF"))
                 sh_bg.setCornerRadius(float(dp(corner_dp)))
                 shell.setBackground(sh_bg)
                 try:
                     shell.setElevation(float(dp(14)))
-                    shell.setOutlineSpotShadowColor(_safe_color("#6600D8FF"))
-                    shell.setOutlineAmbientShadowColor(_safe_color("#4438BDF8"))
+                    shell.setOutlineSpotShadowColor(_safe_color("#33007791"))
+                    shell.setOutlineAmbientShadowColor(_safe_color("#3300A896"))
                     shell.setClipToOutline(True)
                 except Exception:
                     pass
@@ -153,7 +153,7 @@ class CoreUI:
                 body.setOrientation(LinearLayout.VERTICAL)
                 b_bg = GradientDrawable()
                 b_bg.setShape(GradientDrawable.RECTANGLE)
-                b_bg.setColor(_safe_color("#B314141B"))
+                b_bg.setColor(_safe_color("#FF111117"))
                 b_bg.setCornerRadius(float(dp(corner_dp - 2)))
                 body.setBackground(b_bg)
                 body.setLayoutParams(FrameLayout.LayoutParams(-1, -1))
@@ -226,7 +226,7 @@ class CoreUI:
 
             pk_title_tv = TextView(activity)
             pk_title_tv.setText("Выбор")
-            pk_title_tv.setTextColor(_safe_color("#00D8FF"))
+            pk_title_tv.setTextColor(_safe_color("#00A896"))
             pk_title_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.2)
             pk_title_tv.setTypeface(None, Typeface.BOLD)
             pk_title_tv.setLayoutParams(LinearLayout.LayoutParams(0, -2, 1.0))
@@ -234,7 +234,7 @@ class CoreUI:
 
             pk_close_tv = TextView(activity)
             pk_close_tv.setText("✕")
-            pk_close_tv.setTextColor(_safe_color("#8E8E98"))
+            pk_close_tv.setTextColor(_safe_color("#8A8A96"))
             pk_close_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5)
             pk_close_tv.setPadding(dp(8), dp(1), dp(2), dp(1))
             pk_hdr.addView(pk_close_tv)
@@ -374,7 +374,7 @@ class CoreUI:
                     is_active = (opt_i == cur_idx)
                     chip = TextView(activity)
                     chip.setText(str(opt_label))
-                    chip.setTextColor(Color.WHITE if is_active else _safe_color("#8E8E98"))
+                    chip.setTextColor(Color.WHITE if is_active else _safe_color("#8A8A96"))
                     chip.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.2)
                     chip.setGravity(Gravity.CENTER)
                     chip.setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -382,11 +382,11 @@ class CoreUI:
                     c_bg = GradientDrawable()
                     c_bg.setShape(GradientDrawable.RECTANGLE)
                     if is_active:
-                        c_bg.setColor(_safe_color("#38BDF8"))
-                        c_bg.setStroke(dp(1.3), _safe_color("#00D8FF"))
+                        c_bg.setColor(_safe_color("#007791"))
+                        c_bg.setStroke(dp(1.3), _safe_color("#00A896"))
                     else:
-                        c_bg.setColor(Color.argb(215, 22, 19, 40))
-                        c_bg.setStroke(dp(1), _safe_color("#0D0D11"))
+                        c_bg.setColor(Color.argb(255, 17, 17, 23))
+                        c_bg.setStroke(dp(1), _safe_color("#23232F"))
                     c_bg.setCornerRadius(float(dp(12)))
                     chip.setBackground(c_bg)
 
@@ -434,7 +434,7 @@ class CoreUI:
                 if is_second_slot:
                     pager_tv = TextView(activity)
                     pager_tv.setText("◀ 1/2 ▶")
-                    pager_tv.setTextColor(_safe_color("#8E8E98"))
+                    pager_tv.setTextColor(_safe_color("#8A8A96"))
                     pager_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
                     pager_tv.setPadding(dp(6), dp(2), dp(8), dp(2))
                     pager_tv.setVisibility(View.GONE)
@@ -442,7 +442,7 @@ class CoreUI:
 
                 close_btn = TextView(activity)
                 close_btn.setText("▲ Свернуть")
-                close_btn.setTextColor(_safe_color("#00D8FF"))
+                close_btn.setTextColor(_safe_color("#00A896"))
                 close_btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
                 close_btn.setPadding(dp(6), dp(2), dp(2), dp(2))
                 hdr.addView(close_btn)
@@ -452,13 +452,13 @@ class CoreUI:
                 if is_second_slot:
                     hint_banner = TextView(activity)
                     hint_banner.setText("👈 Свайпни влево в этом окне для 3-го модуля")
-                    hint_banner.setTextColor(_safe_color("#00D8FF"))
+                    hint_banner.setTextColor(_safe_color("#00A896"))
                     hint_banner.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.8)
                     hint_banner.setGravity(Gravity.CENTER)
                     hb_bg = GradientDrawable()
                     hb_bg.setShape(GradientDrawable.RECTANGLE)
-                    hb_bg.setColor(Color.argb(180, 20, 42, 62))
-                    hb_bg.setStroke(dp(1), _safe_color("#00D8FF"))
+                    hb_bg.setColor(Color.argb(90, 0, 119, 145))
+                    hb_bg.setStroke(dp(1), _safe_color("#00A896"))
                     hb_bg.setCornerRadius(float(dp(9)))
                     hint_banner.setBackground(hb_bg)
                     hint_banner.setPadding(dp(8), dp(4), dp(8), dp(4))
@@ -529,7 +529,7 @@ class CoreUI:
                 if is_locked:
                     lock_tv = TextView(activity)
                     lock_tv.setText("🔒 Только PRO\nНажми, чтобы узнать о покупке ключа")
-                    lock_tv.setTextColor(_safe_color("#00D8FF"))
+                    lock_tv.setTextColor(_safe_color("#00A896"))
                     lock_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
                     lock_tv.setPadding(dp(4), dp(10), dp(4), dp(6))
                     lock_tv.setClickable(True)
@@ -543,7 +543,7 @@ class CoreUI:
                 if not self._is_mod_enabled(cloud_id) or cloud_id not in self.loaded_modules:
                     off_tv = TextView(activity)
                     off_tv.setText("⚪️ Модуль выключен или загружается.\nВключи тумблер Trololo/AutoRoll сверху.")
-                    off_tv.setTextColor(_safe_color("#9A9AA6"))
+                    off_tv.setTextColor(_safe_color("#8A8A96"))
                     off_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
                     off_tv.setPadding(dp(4), dp(10), dp(4), dp(6))
                     col_ref.addView(off_tv)
@@ -561,7 +561,7 @@ class CoreUI:
                     if cls_n == "Header":
                         h_tv = TextView(activity)
                         h_tv.setText(it_txt)
-                        h_tv.setTextColor(_safe_color("#00D8FF"))
+                        h_tv.setTextColor(_safe_color("#00A896"))
                         h_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
                         h_tv.setPadding(dp(2), dp(4), dp(2), dp(3))
                         col_ref.addView(h_tv)
@@ -572,8 +572,8 @@ class CoreUI:
                     row.setGravity(Gravity.CENTER_VERTICAL)
                     r_bg = GradientDrawable()
                     r_bg.setShape(GradientDrawable.RECTANGLE)
-                    r_bg.setColor(Color.argb(190, 21, 18, 38))
-                    r_bg.setStroke(dp(1), _safe_color("#1F1F26"))
+                    r_bg.setColor(Color.argb(255, 17, 17, 23))
+                    r_bg.setStroke(dp(1), _safe_color("#23232F"))
                     r_bg.setCornerRadius(float(dp(11)))
                     row.setBackground(r_bg)
                     row.setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -617,7 +617,7 @@ class CoreUI:
                             cur_idx = cur_idx % len(s_items)
                             val_tv = TextView(activity)
                             val_tv.setText(f"{s_items[cur_idx]} ▾")
-                            val_tv.setTextColor(_safe_color("#00D8FF"))
+                            val_tv.setTextColor(_safe_color("#00A896"))
                             val_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
                             val_tv.setPadding(dp(6), 0, 0, 0)
                             row.addView(val_tv)
@@ -648,7 +648,7 @@ class CoreUI:
                 if rendered == 0:
                     ok_tv = TextView(activity)
                     ok_tv.setText("✅ Модуль активен. Используй .trolhelp в чате для команд.")
-                    ok_tv.setTextColor(_safe_color("#80D8FF"))
+                    ok_tv.setTextColor(_safe_color("#4F9AA0"))
                     ok_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.8)
                     col_ref.addView(ok_tv)
 
@@ -810,18 +810,30 @@ class CoreUI:
             b1_title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
             b1_title.setTextColor(Color.WHITE)
             b1_title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.8)
+            b1_title.setLayoutParams(LinearLayout.LayoutParams(0, -2, 1.0))
             b1_header.addView(b1_title)
+
+            workspace_tv = TextView(activity)
+            workspace_tv.setText("Workspace")
+            workspace_tv.setTextColor(_safe_color("#00A896"))
+            workspace_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
+            workspace_tv.setPadding(dp(4), dp(3), dp(4), dp(3))
+            class _WorkspaceClick(dynamic_proxy(OnClickListener)):
+                def onClick(self_cb, view):
+                    self._open_module_workspace()
+            workspace_tv.setOnClickListener(_WorkspaceClick())
+            b1_header.addView(workspace_tv)
 
             toggle_layout_tv = TextView(activity)
             toggle_layout_tv.setText("◫")
-            toggle_layout_tv.setTextColor(_safe_color("#8E8E98"))
+            toggle_layout_tv.setTextColor(_safe_color("#8A8A96"))
             toggle_layout_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.0)
             toggle_layout_tv.setPadding(dp(6), dp(2), dp(5), dp(2))
             b1_header.addView(toggle_layout_tv)
 
             close_tv = TextView(activity)
             close_tv.setText("✕")
-            close_tv.setTextColor(_safe_color("#00D8FF"))
+            close_tv.setTextColor(_safe_color("#00A896"))
             close_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.0)
             close_tv.setPadding(dp(5), dp(2), dp(2), dp(2))
             b1_header.addView(close_tv)
@@ -849,7 +861,7 @@ class CoreUI:
                 owner_badge_lp.rightMargin = dp(7)
                 b1_sub_row.addView(owner_badge, owner_badge_lp)
             b1_sub = TextView(activity)
-            b1_sub.setTextColor(_safe_color("#9AA0AA"))
+            b1_sub.setTextColor(_safe_color("#8A8A96"))
             b1_sub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.8)
             b1_sub.setText("• Тап по модулям открывает окна" if int(self._get_my_id()) == 8180485366 else (("PRO 💎" if self._is_pro_activated() else "LITE ⚡") + " • Тап по модулям открывает окна"))
             b1_sub_row.addView(b1_sub, LinearLayout.LayoutParams(-2, -2))
@@ -870,8 +882,8 @@ class CoreUI:
                 m_row.setGravity(Gravity.CENTER_VERTICAL)
                 m_bg = GradientDrawable()
                 m_bg.setShape(GradientDrawable.RECTANGLE)
-                m_bg.setColor(_safe_color("#0D0D11"))
-                m_bg.setStroke(dp(1), _safe_color("#1F1F26"))
+                m_bg.setColor(_safe_color("#23232F"))
+                m_bg.setStroke(dp(1), _safe_color("#23232F"))
                 m_bg.setCornerRadius(float(dp(12)))
                 m_row.setBackground(m_bg)
                 m_row.setPadding(dp(9), dp(6), dp(7), dp(6))
@@ -906,7 +918,7 @@ class CoreUI:
                 else:
                     arr_tv = TextView(activity)
                     arr_tv.setText("Открыть ➔")
-                    arr_tv.setTextColor(_safe_color("#00D8FF"))
+                    arr_tv.setTextColor(_safe_color("#00A896"))
                     arr_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
                     arr_tv.setPadding(dp(6), dp(2), dp(2), dp(2))
                     m_row.addView(arr_tv)
@@ -914,7 +926,7 @@ class CoreUI:
                 def _make_row_click(b_key=b_id):
                     class _RowC(dynamic_proxy(OnClickListener)):
                         def onClick(self_cb, v):
-                            _open_module_smart(b_key)
+                            self._open_module_workspace(b_key)
                     return _RowC()
 
                 m_row.setOnClickListener(_make_row_click())
@@ -927,7 +939,7 @@ class CoreUI:
             m_title_tv = TextView(activity)
             m_title_tv.setText("MISC")
             m_title_tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-            m_title_tv.setTextColor(_safe_color("#00D8FF"))
+            m_title_tv.setTextColor(_safe_color("#00A896"))
             m_title_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.2)
             m_title_tv.setGravity(Gravity.CENTER)
             m_title_tv.setPadding(0, 0, 0, dp(4))
@@ -938,18 +950,18 @@ class CoreUI:
             def _add_misc_btn(text_str, primary, fn):
                 b = TextView(activity)
                 b.setText(text_str)
-                b.setTextColor(Color.WHITE if primary else _safe_color("#8E8E98"))
+                b.setTextColor(Color.WHITE if primary else _safe_color("#8A8A96"))
                 b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.8)
                 b.setGravity(Gravity.CENTER)
                 b_bg = GradientDrawable()
                 b_bg.setShape(GradientDrawable.RECTANGLE)
                 if primary:
                     b_bg.setOrientation(GradientOrientation.LEFT_RIGHT)
-                    b_bg.setColors(self._to_int_arr([_safe_color("#00D8FF"), _safe_color("#38BDF8")]))
+                    b_bg.setColors(self._to_int_arr([_safe_color("#00A896"), _safe_color("#007791")]))
                     misc_btn_bgs.append(b_bg)
                 else:
-                    b_bg.setColor(Color.argb(200, 22, 19, 38))
-                    b_bg.setStroke(dp(1), _safe_color("#0D0D11"))
+                    b_bg.setColor(Color.argb(255, 17, 17, 23))
+                    b_bg.setStroke(dp(1), _safe_color("#23232F"))
                 b_bg.setCornerRadius(float(dp(10)))
                 b.setBackground(b_bg)
                 blp = LinearLayout.LayoutParams(-1, 0, 1.0)
@@ -976,12 +988,345 @@ class CoreUI:
                 _add_misc_btn("👑 Admin Panel", True, lambda _v: self._open_admin_panel())
             _add_misc_btn("💎 Купить PRO", True, lambda _v: self._open_purchase_chat(self._promo_discount_label()))
 
-            # Порядок слоев: picker_shell под окнами, чтобы красиво выезжал из-под модуля!
+            dashboard = LinearLayout(activity)
+            dashboard.setOrientation(LinearLayout.VERTICAL)
+            dashboard.setPadding(dp(5), dp(4), dp(5), dp(8))
+            dashboard.setClipChildren(False)
+            dashboard.setClipToPadding(False)
+            dashboard_scroll = ScrollView(activity)
+            dashboard_scroll.setVerticalScrollBarEnabled(False)
+            dashboard_scroll.setFillViewport(True)
+            dashboard_scroll.addView(dashboard)
+            bento_stage.addView(dashboard_scroll, FrameLayout.LayoutParams(-1, -1))
+            dashboard_tiles = []
+
+            def _dash_text(value):
+                label = TextView(activity)
+                label.setText(str(value))
+                label.setTextColor(_safe_color("#8A8A96"))
+                label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5)
+                label.setPadding(0, dp(2), 0, dp(2))
+                return label
+
+            def _dash_shape(fill, stroke="#23232F", radius=14):
+                bg = GradientDrawable()
+                bg.setShape(GradientDrawable.RECTANGLE)
+                bg.setColor(_safe_color(fill))
+                bg.setStroke(dp(1), _safe_color(stroke))
+                bg.setCornerRadius(float(dp(radius)))
+                return bg
+
+            def _dash_card(title_text, subtitle_text=""):
+                shell = LinearLayout(activity)
+                shell.setOrientation(LinearLayout.VERTICAL)
+                shell.setPadding(dp(10), dp(8), dp(10), dp(8))
+                shell.setBackground(_dash_shape("#111117", "#23232F", 14))
+                shell.setClipToOutline(True)
+                heading = TextView(activity)
+                heading.setText(title_text)
+                heading.setTextColor(Color.WHITE)
+                heading.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
+                heading.setTypeface(None, Typeface.BOLD)
+                shell.addView(heading)
+                if subtitle_text:
+                    sub = TextView(activity)
+                    sub.setText(subtitle_text)
+                    sub.setTextColor(_safe_color("#8A8A96"))
+                    sub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5)
+                    sub.setPadding(0, dp(2), 0, dp(3))
+                    shell.addView(sub)
+                dashboard_tiles.append(shell)
+                return shell
+
+            def _dash_row(left, right, height_dp):
+                row = LinearLayout(activity)
+                row.setOrientation(LinearLayout.HORIZONTAL)
+                row.setGravity(Gravity.TOP)
+                lp = LinearLayout.LayoutParams(-1, dp(height_dp))
+                lp.bottomMargin = dp(7)
+                dashboard.addView(row, lp)
+                for index, card in enumerate((left, right)):
+                    child_lp = LinearLayout.LayoutParams(0, -1, 1.0)
+                    if index == 0:
+                        child_lp.rightMargin = dp(4)
+                    else:
+                        child_lp.leftMargin = dp(4)
+                    row.addView(card, child_lp)
+
+            def _dash_action(parent, label, action, primary=False):
+                button = TextView(activity)
+                button.setText(label)
+                button.setTextColor(Color.WHITE if primary else _safe_color("#8A8A96"))
+                button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
+                button.setGravity(Gravity.CENTER)
+                button.setPadding(dp(5), dp(5), dp(5), dp(5))
+                button.setBackground(_dash_shape("#171720" if primary else "#111117", "#23232F", 10))
+                lp = LinearLayout.LayoutParams(-1, -2)
+                lp.bottomMargin = dp(4)
+                parent.addView(button, lp)
+                class DashAction(dynamic_proxy(OnClickListener)):
+                    def onClick(self_cb, view):
+                        try:
+                            view.performHapticFeedback(1)
+                        except Exception:
+                            pass
+                        action()
+                button.setOnClickListener(DashAction())
+                return button
+
+            # 1. Tools.
+            tools_card = _dash_card("ИНСТРУМЕНТЫ", "Криптер · OTA · настройки")
+            _dash_action(tools_card, "🔐  Шифр / Криптер", lambda: self._export_encrypted_bundle(0), True)
+            _dash_action(tools_card, "↻  Обновление модулей (OTA)", lambda: self._sync_all_modules())
+            _dash_action(tools_card, "⚙  Настройки ядра", lambda: self._navigate_to_page("main"))
+            try:
+                owner_user = int(self._get_my_id()) == 8180485366
+            except Exception:
+                owner_user = False
+            admin_module = None
+            for loaded_id, loaded_obj in list(self.loaded_modules.items()):
+                marker = " ".join((str(loaded_id), str(getattr(loaded_obj, "__name__", "")), str(getattr(loaded_obj, "plugin_id", "")), type(loaded_obj).__name__)).lower()
+                if "nullcore-admin" in marker or "nullcore_admin" in marker:
+                    admin_module = loaded_obj
+                    break
+            if owner_user or admin_module is not None:
+                def _admin_action():
+                    if owner_user:
+                        self._open_admin_panel()
+                        return
+                    for method in ("open_admin_panel", "open_panel", "show_admin_panel"):
+                        callback = getattr(admin_module, method, None)
+                        if callable(callback):
+                            callback()
+                            return
+                    self._toast("Откройте настройки nullcore-admin для панели управления")
+                _dash_action(tools_card, "👑  Admin", _admin_action, True)
+
+            # 2. Compact module toggles and tier badge.
+            tier = "OWNER" if owner_user else ("PRO" if self._is_pro_activated() else "LITE")
+            modules_card = _dash_card("МОДУЛИ", "Тап по названию — Workspace")
+            modules_card.setClipChildren(False)
+            modules_card.setClipToPadding(False)
+            tier_badge = TextView(activity)
+            tier_badge.setText(tier)
+            tier_badge.setTextColor(Color.WHITE)
+            tier_badge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            tier_badge.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5)
+            tier_badge.setGravity(Gravity.CENTER)
+            tier_badge.setPadding(dp(8), dp(3), dp(8), dp(3))
+            tier_bg = GradientDrawable()
+            tier_bg.setShape(GradientDrawable.RECTANGLE)
+            if tier == "OWNER":
+                tier_bg.setOrientation(GradientOrientation.LEFT_RIGHT)
+                tier_bg.setColors(self._to_int_arr([_safe_color("#FF2A5F"), _safe_color("#9D4EDD"), _safe_color("#7C3AED")]))
+            else:
+                tier_bg.setColor(_safe_color("#007791" if tier == "PRO" else "#171720"))
+            tier_bg.setCornerRadius(float(dp(9)))
+            tier_badge.setBackground(tier_bg)
+            tier_lp = LinearLayout.LayoutParams(-2, -2)
+            tier_lp.topMargin = dp(3)
+            tier_lp.bottomMargin = dp(3)
+            modules_card.addView(tier_badge, tier_lp)
+            module_scroll = ScrollView(activity)
+            module_scroll.setVerticalScrollBarEnabled(False)
+            module_col = LinearLayout(activity)
+            module_col.setOrientation(LinearLayout.VERTICAL)
+            module_scroll.addView(module_col)
+            modules_card.addView(module_scroll, LinearLayout.LayoutParams(-1, 0, 1.0))
+            for module_meta in BENTO_MODULES:
+                module_id = str(module_meta.get("id", ""))
+                cloud_id = str(module_meta.get("cloud_id", module_id))
+                module_row = LinearLayout(activity)
+                module_row.setOrientation(LinearLayout.HORIZONTAL)
+                module_row.setGravity(Gravity.CENTER_VERTICAL)
+                module_row.setPadding(dp(3), dp(4), dp(3), dp(4))
+                module_label = TextView(activity)
+                module_label.setText(str(module_meta.get("name", module_id)))
+                module_label.setTextColor(Color.WHITE)
+                module_label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
+                module_label.setLayoutParams(LinearLayout.LayoutParams(0, -2, 1.0))
+                module_row.addView(module_label)
+                if module_meta.get("has_switch"):
+                    def _make_dash_toggle(cloud=cloud_id):
+                        def _toggle(value):
+                            meta = CLOUD_REGISTRY.get(cloud, {})
+                            if meta.get("pro_only") and not self._is_pro_activated():
+                                self._toast("🔒 Доступно только в PRO-версии", error=True)
+                                return False
+                            self._on_toggle_module(value, cloud)
+                            return True
+                        return _toggle
+                    sw, _apply = self._create_animated_switch(activity, dp, self._is_mod_enabled(cloud_id), _make_dash_toggle())
+                    module_row.addView(sw)
+                else:
+                    open_text = TextView(activity)
+                    open_text.setText("ОТКРЫТЬ")
+                    open_text.setTextColor(_safe_color("#00A896"))
+                    open_text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.0)
+                    module_row.addView(open_text)
+                def _make_module_open(mid=module_id):
+                    class OpenModule(dynamic_proxy(OnClickListener)):
+                        def onClick(self_cb, view):
+                            self._open_module_workspace(mid)
+                    return OpenModule()
+                module_row.setOnClickListener(_make_module_open())
+                module_col.addView(module_row)
+            _dash_row(tools_card, modules_card, 230)
+
+            # 3. Wide version, Worker health and global announcement.
+            status_card = _dash_card("nullcore v5.1", "Подключение Worker API")
+            status_card.setBackground(_dash_shape("#171720", "#23232F", 14))
+            connection = TextView(activity)
+            connection.setText("◌  Проверка подключения…")
+            connection.setTextColor(_safe_color("#8A8A96"))
+            connection.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
+            status_card.addView(connection)
+            announcement = str(self.get_setting("nc_global_announcement", "") or "").strip()
+            banner = TextView(activity)
+            banner.setText(("📣  " + announcement) if announcement else "📣  Объявлений пока нет")
+            banner.setTextColor(Color.WHITE)
+            banner.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
+            banner.setMaxLines(2)
+            banner.setPadding(0, dp(5), 0, 0)
+            status_card.addView(banner)
+            status_lp = LinearLayout.LayoutParams(-1, dp(91))
+            status_lp.bottomMargin = dp(7)
+            dashboard.addView(status_card, status_lp)
+            def _ping_worker():
+                endpoint = str(self._worker_url() or "").rstrip("/")
+                if not endpoint.startswith("https://"):
+                    result = ("○  Worker не настроен", "#8A8A96")
+                else:
+                    try:
+                        request = urllib.request.Request(endpoint + "/health", headers={"Accept": "application/json"})
+                        with urllib.request.urlopen(request, timeout=5) as response:
+                            ok = 200 <= int(response.getcode()) < 400
+                        result = (("●  Worker API подключён", "#00A896") if ok else ("○  Worker API недоступен", "#8A8A96"))
+                    except Exception:
+                        result = ("○  Worker API недоступен", "#8A8A96")
+                def _update_ping():
+                    connection.setText(result[0])
+                    connection.setTextColor(_safe_color(result[1]))
+                try:
+                    client_utils.run_on_ui_thread(_update_ping)
+                except Exception:
+                    _update_ping()
+            threading.Thread(target=_ping_worker, daemon=True).start()
+
+            # 4. Profile, remaining subscription and quick activation.
+            profile = _dash_card("ПРОФИЛЬ", "Telegram ID · тариф · подписка")
+            try:
+                account_id = int(self._get_my_id())
+            except Exception:
+                account_id = 0
+            profile.addView(_dash_text("ID  " + str(account_id)))
+            profile.addView(_dash_text("Тариф  " + ("PRO" if self._is_pro_activated() else "LITE")))
+            expiry = 0
+            try:
+                expiry = int(self._expiry_seconds(self.get_setting("nc_license_expires_at", 0)))
+            except Exception:
+                pass
+            days_left = max(0, (expiry - int(time.time()) + 86399) // 86400) if expiry else 0
+            profile.addView(_dash_text("До окончания  " + (str(days_left) + " дн." if expiry else ("Без срока" if self._is_pro_activated() else "—"))))
+            def _quick_activate():
+                try:
+                    Builder = jclass("org.telegram.ui.ActionBar.AlertDialog$Builder")
+                    Edit = jclass("android.widget.EditText")
+                    Button = jclass("org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener")
+                    field = Edit(activity)
+                    field.setSingleLine(True)
+                    field.setHint("PRO-ключ")
+                    class ActivateKey(dynamic_proxy(Button)):
+                        def onClick(self_cb, dialog, which):
+                            value = str(field.getText()).strip()
+                            if value:
+                                self._activate_license_remote(value, "", lambda: self._toast("💎 PRO активирован"))
+                            else:
+                                self._toast("Введите ключ", error=True)
+                    Builder(activity).setTitle("Активация PRO").setView(field).setPositiveButton("Активировать", ActivateKey()).setNegativeButton("Отмена", None).show()
+                except Exception as exc:
+                    self._toast("Не удалось открыть активацию: " + str(exc), error=True)
+            _dash_action(profile, "🔑  Активировать ключ", _quick_activate, True)
+
+            # 5. NullToast, swipe sensitivity and core source.
+            behavior = _dash_card("УВЕДОМЛЕНИЯ И ПОВЕДЕНИЕ")
+            behavior_row = LinearLayout(activity)
+            behavior_row.setOrientation(LinearLayout.HORIZONTAL)
+            behavior_row.setGravity(Gravity.CENTER_VERTICAL)
+            behavior_label = _dash_text("NullToast")
+            behavior_label.setLayoutParams(LinearLayout.LayoutParams(0, -2, 1.0))
+            behavior_row.addView(behavior_label)
+            toast_switch, _toast_apply = self._create_animated_switch(activity, dp, bool(self.get_setting("nc_nulltoast_enabled", True)), lambda value: (self.set_setting("nc_nulltoast_enabled", bool(value)) or True))
+            behavior_row.addView(toast_switch)
+            behavior.addView(behavior_row)
+            sensitivity = TextView(activity)
+            def _refresh_sensitivity():
+                value = max(0, min(2, int(self.get_setting("nc_swipe_sensitivity", 1) or 1)))
+                sensitivity.setText("Свайп  ·  " + ("мягкий" if value == 2 else ("точный" if value == 0 else "обычный")))
+            sensitivity.setTextColor(_safe_color("#00A896"))
+            sensitivity.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
+            sensitivity.setPadding(0, dp(7), 0, dp(5))
+            _refresh_sensitivity()
+            class SensitivityClick(dynamic_proxy(OnClickListener)):
+                def onClick(self_cb, view):
+                    value = (int(self.get_setting("nc_swipe_sensitivity", 1) or 1) + 1) % 3
+                    self.set_setting("nc_swipe_sensitivity", value)
+                    _refresh_sensitivity()
+            sensitivity.setOnClickListener(SensitivityClick())
+            behavior.addView(sensitivity)
+            source = TextView(activity)
+            source.setText("Источник  ·  " + ("Local Dev" if int(self.get_setting("nc_core_source_mode", 0) or 0) == 1 else "GitHub"))
+            source.setTextColor(_safe_color("#8A8A96"))
+            source.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5)
+            class SourceClick(dynamic_proxy(OnClickListener)):
+                def onClick(self_cb, view):
+                    value = 0 if int(self.get_setting("nc_core_source_mode", 0) or 0) == 1 else 1
+                    self._set_core_source_mode(value)
+                    source.setText("Источник  ·  " + ("Local Dev" if value else "GitHub"))
+            source.setOnClickListener(SourceClick())
+            behavior.addView(source)
+
+            # 6. Personal discount and contact.
+            promo = _dash_card("ПРОМО И СКИДКИ")
+            promo_label = self._promo_discount_label()
+            promo.addView(_dash_text(promo_label if promo_label else "Персональные предложения появятся здесь"))
+            _dash_action(promo, "💬  Связаться с @stepanetwork", lambda: self._open_purchase_chat(promo_label), True)
+
+            # 7. Workspace, confirmed cache cleanup and close.
+            management = _dash_card("УПРАВЛЕНИЕ")
+            _dash_action(management, "▦  Открыть Workspace", lambda: self._open_module_workspace(), True)
+            def _confirm_clear_cache():
+                try:
+                    Builder = jclass("org.telegram.ui.ActionBar.AlertDialog$Builder")
+                    Button = jclass("org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener")
+                    class ConfirmClear(dynamic_proxy(Button)):
+                        def onClick(self_cb, dialog, which):
+                            removed = 0
+                            try:
+                                for filename in os.listdir(self.modules_dir):
+                                    if filename.startswith("nc_") and filename.endswith(".bin"):
+                                        os.remove(os.path.join(self.modules_dir, filename))
+                                        removed += 1
+                            except Exception as exc:
+                                self._toast("Очистка кэша: " + str(exc), error=True)
+                                return
+                            self._toast("Кэш модулей очищен (" + str(removed) + ")")
+                    Builder(activity).setTitle("Очистить кэш модулей?").setMessage("Будут удалены только локальные файлы nc_*.bin. Настройки не затрагиваются.").setPositiveButton("Очистить", ConfirmClear()).setNegativeButton("Отмена", None).show()
+                except Exception as exc:
+                    self._toast("Не удалось запросить очистку: " + str(exc), error=True)
+            _dash_action(management, "⌫  Очистить кэш", _confirm_clear_cache)
+            _dash_action(management, "Закрыть меню", _close_menu)
+            _dash_row(profile, behavior, 153)
+            _dash_row(promo, management, 129)
+
+            # The older detailed panes stay available in source and hidden by default.
             bento_stage.addView(picker_shell)
             bento_stage.addView(boxAR_shell)
             bento_stage.addView(boxTR_shell)
             bento_stage.addView(boxM_shell)
             bento_stage.addView(box1_shell)
+            for old_box in (picker_shell, boxAR_shell, boxTR_shell, boxM_shell, box1_shell):
+                old_box.setVisibility(View.GONE)
             menu_overlay.addView(bento_stage)
             root_group.addView(menu_overlay)
             menu_overlay.bringToFront()
@@ -1012,13 +1357,23 @@ class CoreUI:
 
             bento_stage.setPivotX(float(grid_w) * 0.5)
             bento_stage.setPivotY(0.0)
-            bento_stage.setTranslationY(float(dp(36)))
-            bento_stage.setScaleX(0.32)
-            bento_stage.setScaleY(0.14)
-            bento_stage.setAlpha(0.0)
-
+            bento_stage.setAlpha(1.0)
             menu_overlay.animate().alpha(1.0).setDuration(260).setInterpolator(smooth_open).start()
-            bento_stage.animate().translationY(0.0).scaleX(1.0).scaleY(1.0).alpha(1.0).setDuration(340).setInterpolator(smooth_open).start()
+            tile_origins = ((-1, -1), (1, -1), (0, -1), (-1, 0), (1, 0), (-1, 1), (1, 1))
+            for tile_index, tile in enumerate(dashboard_tiles):
+                dx, dy = tile_origins[tile_index % len(tile_origins)]
+                tile.setPivotX(float(grid_w) * 0.5)
+                tile.setPivotY(float(dp(36)))
+                tile.setScaleX(1.38)
+                tile.setScaleY(1.38)
+                tile.setAlpha(0.0)
+                tile.setTranslationX(float(dx * dp(18)))
+                tile.setTranslationY(float(dy * dp(20)))
+                tile.setTranslationZ(float(dp(36)))
+                tile.setRotationY(float(dx * 12))
+                tile.setCameraDistance(float(dp(1200)))
+                tile.setTranslationZ(float(dp(36)))
+                tile.animate().translationX(0.0).translationY(0.0).translationZ(0.0).scaleX(1.0).scaleY(1.0).rotationY(0.0).alpha(1.0).setStartDelay(tile_index * 25).setDuration(340).setInterpolator(smooth_open).start()
 
             orientations = [
                 GradientOrientation.TL_BR,
@@ -1097,15 +1452,15 @@ class CoreUI:
                                 (picker_shell, picker_bg),
                             ):
                                 if sh_v.getVisibility() == View.VISIBLE:
-                                    sh_bg.setColor(_safe_color("#D90B0B0F"))
+                                    sh_bg.setColor(_safe_color("#F409090D"))
                                     sh_bg.setStroke(dp(1), _safe_color("#33FFFFFF"))
 
                             for m_id_k, m_bg in mod_card_bgs.items():
                                 is_sel = (menu_state["slot1_mod"] == m_id_k) or (m_id_k in menu_state["slot2_pages"])
-                                m_bg.setStroke(dp(1), _safe_color("#38BDF8" if is_sel else "#1F1F26"))
+                                m_bg.setStroke(dp(1), _safe_color("#007791" if is_sel else "#23232F"))
 
                             for mb_bg in misc_btn_bgs:
-                                mb_bg.setColors(self._to_int_arr([_safe_color("#38BDF8"), _safe_color("#00D8FF")]))
+                                mb_bg.setColors(self._to_int_arr([_safe_color("#007791"), _safe_color("#00A896")]))
                                 mb_bg.invalidateSelf()
                     except Exception:
                         pass

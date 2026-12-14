@@ -203,7 +203,12 @@ class CoreTheme:
                                 ry = float(ev.getRawY())
                                 dx = abs(rx - g_state["sx"])
                                 dy = g_state["sy"] - ry
-                                if dy >= float(dp(24)) and dx < float(dp(80)):
+                                try:
+                                    sensitivity = int(self.get_setting("nc_swipe_sensitivity", 1) or 1)
+                                except Exception:
+                                    sensitivity = 1
+                                threshold_dp = {0: 32, 1: 24, 2: 16}.get(sensitivity, 24)
+                                if dy >= float(dp(threshold_dp)) and dx < float(dp(80)):
                                     g_state["fired"] = True
                                     try:
                                         v.performHapticFeedback(0)
@@ -296,13 +301,13 @@ class CoreTheme:
             state["on"] = bool(is_on)
             target_x = travel if is_on else 0.0
             if is_on:
-                track_bg.setColor(_safe_color("#38BDF8"))
-                track_bg.setStroke(dp_fn(1), _safe_color("#00D8FF"))
-                thumb_bg.setColor(_safe_color("#E0F7FA"))
+                track_bg.setColor(_safe_color("#007791"))
+                track_bg.setStroke(dp_fn(1), _safe_color("#00A896"))
+                thumb_bg.setColor(_safe_color("#FFFFFF"))
             else:
-                track_bg.setColor(_safe_color("#1D1930"))
-                track_bg.setStroke(dp_fn(1), _safe_color("#3D3560"))
-                thumb_bg.setColor(_safe_color("#78909C"))
+                track_bg.setColor(_safe_color("#111117"))
+                track_bg.setStroke(dp_fn(1), _safe_color("#23232F"))
+                thumb_bg.setColor(_safe_color("#8A8A96"))
             track_bg.invalidateSelf()
             thumb_bg.invalidateSelf()
 
@@ -332,6 +337,12 @@ class CoreTheme:
         return arr
 
     def _toast(self, text, error=False):
+        try:
+            if self.get_setting("nc_nulltoast_enabled", True) is False:
+                (BulletinHelper.show_error if error else BulletinHelper.show_info)(str(text))
+                return
+        except Exception:
+            pass
         def _show():
             try:
                 act, _frag = self._get_active_activity()
@@ -346,8 +357,8 @@ class CoreTheme:
                 root=act.getWindow().getDecorView(); density=float(act.getResources().getDisplayMetrics().density)
                 dp=lambda n:int(float(n)*density+0.5)
                 capsule=TV(act); capsule.setText(("●  nullcore  ·  "+("Ошибка" if error else "Уведомление"))+"\n"+str(text)); capsule.setTextColor(Color.WHITE); capsule.setTextSize(13); capsule.setPadding(dp(15),dp(10),dp(15),dp(10))
-                bg=Shape(); bg.setShape(Shape.RECTANGLE); bg.setColor(_safe_color("#EB0D0D12")); bg.setCornerRadius(float(dp(16))); bg.setStroke(dp(1),_safe_color("#26FFFFFF")); capsule.setBackground(bg)
-                try: capsule.setElevation(float(dp(12))); capsule.setOutlineSpotShadowColor(_safe_color("#7700D8FF")); capsule.setOutlineAmbientShadowColor(_safe_color("#5538BDF8"))
+                bg=Shape(); bg.setShape(Shape.RECTANGLE); bg.setColor(_safe_color("#F409090D")); bg.setCornerRadius(float(dp(16))); bg.setStroke(dp(1),_safe_color("#3323232F")); capsule.setBackground(bg)
+                try: capsule.setElevation(float(dp(12))); capsule.setOutlineSpotShadowColor(_safe_color("#33007791")); capsule.setOutlineAmbientShadowColor(_safe_color("#3300A896"))
                 except Exception: pass
                 lp=Frame.LayoutParams(-1,-2); lp.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL; lp.leftMargin=dp(18); lp.rightMargin=dp(18); lp.bottomMargin=dp(74); root.addView(capsule,lp)
                 capsule.setAlpha(0.0); capsule.setTranslationY(float(dp(36))); capsule.animate().alpha(1.0).translationY(0.0).setDuration(300).start()

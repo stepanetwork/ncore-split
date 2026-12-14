@@ -168,8 +168,8 @@ class CoreOnboarding:
 
             neon_ring_palette = [
                 (5, 5, 7),
-                (56, 189, 248),
-                (0, 216, 255),
+                (0, 119, 145),
+                (0, 168, 150),
                 (154, 154, 166),
                 (255, 255, 255),
             ]
@@ -184,7 +184,7 @@ class CoreOnboarding:
             overlay = FrameLayout(activity)
             overlay.setClickable(True)
             overlay.setFocusable(True)
-            overlay.setBackgroundColor(Color.argb(153, 3, 3, 5))
+            overlay.setBackgroundColor(Color.argb(244, 9, 9, 13))
             overlay.setAlpha(0.0)
 
             edge_views = []
@@ -205,9 +205,9 @@ class CoreOnboarding:
                 p_bg = GradientDrawable()
                 p_bg.setShape(GradientDrawable.OVAL)
                 p_bg.setColor(random.choice([
-                    _safe_color("#38BDF8"),
-                    _safe_color("#8E8E98"),
-                    _safe_color("#8E8E98")
+                    _safe_color("#007791"),
+                    _safe_color("#8A8A96"),
+                    _safe_color("#8A8A96")
                 ]))
                 p_view.setBackground(p_bg)
                 p_lp = FrameLayout.LayoutParams(p_size, p_size)
@@ -246,9 +246,9 @@ class CoreOnboarding:
                 bg.setShape(GradientDrawable.RECTANGLE)
                 bg.setOrientation(orient)
                 bg.setColors(self._to_int_arr([
-                    _safe_color("#0E0E13"),
-                    _safe_color("#0E0E13"),
-                    _safe_color("#0E0E13")
+                    _safe_color("#00007791"),
+                    _safe_color("#33008B8B"),
+                    _safe_color("#0000A896")
                 ]))
                 bg.setCornerRadius(float(dp(2)))
                 b_view.setBackground(bg)
@@ -291,8 +291,8 @@ class CoreOnboarding:
             glow_outer = FrameLayout(activity)
             glow_outer_bg = GradientDrawable()
             glow_outer_bg.setShape(GradientDrawable.RECTANGLE)
-            glow_outer_bg.setColor(_safe_color("#0E0E13"))
-            glow_outer_bg.setStroke(dp(1), _safe_color("#262630"))
+            glow_outer_bg.setColor(_safe_color("#111117"))
+            glow_outer_bg.setStroke(dp(1), _safe_color("#23232F"))
             glow_outer_bg.setCornerRadius(float(dp(22)))
             glow_outer.setBackground(glow_outer_bg)
             glow_outer.setVisibility(View.GONE)
@@ -305,7 +305,7 @@ class CoreOnboarding:
             ring_cutout = View(activity)
             cutout_bg = GradientDrawable()
             cutout_bg.setShape(GradientDrawable.RECTANGLE)
-            cutout_bg.setColor(_safe_color("#0E0E13"))
+            cutout_bg.setColor(_safe_color("#111117"))
             cutout_bg.setCornerRadius(float(dp(19)))
             ring_cutout.setBackground(cutout_bg)
             ring_cutout.setLayoutParams(FrameLayout.LayoutParams(-1, -1))
@@ -321,9 +321,9 @@ class CoreOnboarding:
             card_inner_bg.setShape(GradientDrawable.RECTANGLE)
             card_inner_bg.setOrientation(GradientOrientation.TL_BR)
             card_inner_bg.setColors(self._to_int_arr([
-                _safe_color("#0E0E13"),
-                _safe_color("#0E0E13"),
-                _safe_color("#0E0E13")
+                _safe_color("#111117"),
+                _safe_color("#111117"),
+                _safe_color("#111117")
             ]))
             card_inner_bg.setCornerRadius(float(dp(19)))
             card_holder.setBackground(card_inner_bg)
@@ -350,7 +350,7 @@ class CoreOnboarding:
 
             sub_tv = TextView(activity)
             sub_tv.setText("Выберите модули для автоматической установки:")
-            sub_tv.setTextColor(_safe_color("#38BDF8"))
+            sub_tv.setTextColor(_safe_color("#007791"))
             sub_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5)
             sub_tv.setGravity(Gravity.CENTER)
             sub_tv.setPadding(0, 0, 0, dp(10))
@@ -365,8 +365,8 @@ class CoreOnboarding:
                 mod_box.setOrientation(LinearLayout.VERTICAL)
                 mod_bg = GradientDrawable()
                 mod_bg.setShape(GradientDrawable.RECTANGLE)
-                mod_bg.setColor(_safe_color("#0E0E13"))
-                mod_bg.setStroke(dp(1), _safe_color("#262630"))
+                mod_bg.setColor(_safe_color("#111117"))
+                mod_bg.setStroke(dp(1), _safe_color("#23232F"))
                 mod_bg.setCornerRadius(float(dp(14)))
                 mod_box.setBackground(mod_bg)
                 mod_box.setPadding(dp(10), dp(7), dp(10), dp(7))
@@ -386,7 +386,7 @@ class CoreOnboarding:
 
                 desc_tv = TextView(activity)
                 desc_tv.setText(meta["subtext"])
-                desc_tv.setTextColor(_safe_color("#8E8E98"))
+                desc_tv.setTextColor(_safe_color("#8A8A96"))
                 desc_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
                 desc_tv.setPadding(dp(32), 0, dp(4), dp(2))
                 mod_box.addView(desc_tv)
@@ -399,7 +399,7 @@ class CoreOnboarding:
                 "📜 Пользовательское соглашение:\n"
                 "Используя nullcore-hub, вы берете на себя ответственность за работу подключаемых модулей."
             )
-            eula_box.setTextColor(_safe_color("#8E8E98"))
+            eula_box.setTextColor(_safe_color("#8A8A96"))
             eula_box.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.8)
             eula_box.setPadding(dp(4), dp(2), dp(4), dp(4))
             step1_layout.addView(eula_box)
@@ -415,7 +415,7 @@ class CoreOnboarding:
 
             privacy_link = TextView(activity)
             privacy_link.setText("Открыть Политику конфиденциальности")
-            privacy_link.setTextColor(_safe_color("#8E8E98"))
+            privacy_link.setTextColor(_safe_color("#8A8A96"))
             privacy_link.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
             privacy_link.setGravity(Gravity.CENTER)
             step1_layout.addView(privacy_link)
@@ -440,7 +440,7 @@ class CoreOnboarding:
             btn_next_bg = GradientDrawable()
             btn_next_bg.setShape(GradientDrawable.RECTANGLE)
             btn_next_bg.setOrientation(GradientOrientation.LEFT_RIGHT)
-            btn_next_bg.setColors(self._to_int_arr([_safe_color("#38BDF8"), _safe_color("#38BDF8")]))
+            btn_next_bg.setColors(self._to_int_arr([_safe_color("#007791"), _safe_color("#007791")]))
             btn_next_bg.setCornerRadius(float(dp(14)))
             btn_next.setBackground(btn_next_bg)
             btn_next_lp = LinearLayout.LayoutParams(-1, dp(43))
@@ -471,26 +471,93 @@ class CoreOnboarding:
                 "Введите подписанный PRO-ключ для этого аккаунта. Если ключа ещё нет, свяжитесь с @stepanetwork.\n\n"
                 "Без ключа можно продолжить в LITE-режиме."
             )
-            key_desc.setTextColor(_safe_color("#8E8E98"))
+            key_desc.setTextColor(_safe_color("#8A8A96"))
             key_desc.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5)
             key_desc.setGravity(Gravity.CENTER)
             key_desc.setPadding(dp(4), 0, dp(4), dp(14))
             step2_layout.addView(key_desc)
 
+            tier_compare = LinearLayout(activity)
+            tier_compare.setOrientation(LinearLayout.HORIZONTAL)
+            tier_compare.setPadding(0, dp(2), 0, dp(10))
+            def _tier_card(label, detail, accent):
+                tier = LinearLayout(activity)
+                tier.setOrientation(LinearLayout.VERTICAL)
+                tier.setPadding(dp(10), dp(8), dp(10), dp(8))
+                tier_bg = GradientDrawable()
+                tier_bg.setShape(GradientDrawable.RECTANGLE)
+                tier_bg.setColor(_safe_color("#111117"))
+                tier_bg.setStroke(dp(1), _safe_color("#23232F"))
+                tier_bg.setCornerRadius(float(dp(12)))
+                tier.setBackground(tier_bg)
+                title = TextView(activity)
+                title.setText(label)
+                title.setTextColor(_safe_color(accent))
+                title.setTypeface(None, Typeface.BOLD)
+                title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
+                detail_tv = TextView(activity)
+                detail_tv.setText(detail)
+                detail_tv.setTextColor(_safe_color("#8A8A96"))
+                detail_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
+                tier.addView(title)
+                tier.addView(detail_tv)
+                return tier
+            lite_card = _tier_card("LITE", "Базовые модули", "#8A8A96")
+            pro_card = _tier_card("PRO", "Все функции и модули", "#00A896")
+            tier_compare.addView(lite_card, LinearLayout.LayoutParams(0, -2, 1.0))
+            tier_gap = View(activity)
+            tier_compare.addView(tier_gap, LinearLayout.LayoutParams(dp(8), 1))
+            tier_compare.addView(pro_card, LinearLayout.LayoutParams(0, -2, 1.0))
+            step2_layout.addView(tier_compare)
+
             key_input = EditText(activity)
             key_input.setHint("Введите ключ доступа...")
-            key_input.setHintTextColor(_safe_color("#607D8B"))
+            key_input.setHintTextColor(_safe_color("#8A8A96"))
             key_input.setTextColor(_safe_color("#FFFFFF"))
             key_input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5)
             key_input.setSingleLine(True)
             key_input.setPadding(dp(14), dp(10), dp(14), dp(10))
             inp_bg = GradientDrawable()
             inp_bg.setShape(GradientDrawable.RECTANGLE)
-            inp_bg.setColor(Color.argb(210, 22, 19, 38))
-            inp_bg.setStroke(dp(1), _safe_color("#262630"))
+            inp_bg.setColor(Color.argb(255, 17, 17, 23))
+            inp_bg.setStroke(dp(1), _safe_color("#23232F"))
             inp_bg.setCornerRadius(float(dp(12)))
             key_input.setBackground(inp_bg)
-            step2_layout.addView(key_input)
+            key_row = LinearLayout(activity)
+            key_row.setOrientation(LinearLayout.HORIZONTAL)
+            key_row.setGravity(Gravity.CENTER_VERTICAL)
+            key_row.addView(key_input, LinearLayout.LayoutParams(0, -2, 1.0))
+            btn_paste = TextView(activity)
+            btn_paste.setText("Вставить")
+            btn_paste.setTextColor(_safe_color("#00A896"))
+            btn_paste.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
+            btn_paste.setGravity(Gravity.CENTER)
+            btn_paste.setPadding(dp(10), dp(10), dp(10), dp(10))
+            paste_lp = LinearLayout.LayoutParams(-2, -2)
+            paste_lp.leftMargin = dp(6)
+            key_row.addView(btn_paste, paste_lp)
+            class _PasteKeyClick(dynamic_proxy(OnClickListener)):
+                def onClick(self_cb, view):
+                    try:
+                        Context = jclass("android.content.Context")
+                        Clipboard = jclass("android.content.ClipboardManager")
+                        ctx = activity.getApplicationContext()
+                        try:
+                            clipboard = ctx.getSystemService(Clipboard)
+                        except Exception:
+                            clipboard = ctx.getSystemService("clipboard")
+                        clip = clipboard.getPrimaryClip() if clipboard is not None else None
+                        if clip is not None and int(clip.getItemCount()) > 0:
+                            item = clip.getItemAt(0)
+                            pasted = item.coerceToText(ctx)
+                            key_input.setText(str(pasted or "").strip())
+                            key_input.setSelection(key_input.length())
+                        else:
+                            self._toast("Буфер обмена пуст", error=True)
+                    except Exception as exc:
+                        self._toast("Не удалось вставить ключ: " + str(exc), error=True)
+            btn_paste.setOnClickListener(_PasteKeyClick())
+            step2_layout.addView(key_row)
 
             btn_activate = TextView(activity)
             btn_activate.setText("⚡ Активировать ключ (PRO)")
@@ -500,7 +567,7 @@ class CoreOnboarding:
             btn_activate_bg = GradientDrawable()
             btn_activate_bg.setShape(GradientDrawable.RECTANGLE)
             btn_activate_bg.setOrientation(GradientOrientation.LEFT_RIGHT)
-            btn_activate_bg.setColors(self._to_int_arr([_safe_color("#38BDF8"), _safe_color("#38BDF8")]))
+            btn_activate_bg.setColors(self._to_int_arr([_safe_color("#007791"), _safe_color("#007791")]))
             btn_activate_bg.setCornerRadius(float(dp(14)))
             btn_activate.setBackground(btn_activate_bg)
             act_lp = LinearLayout.LayoutParams(-1, dp(44))
@@ -510,7 +577,7 @@ class CoreOnboarding:
 
             btn_buy = TextView(activity)
             btn_buy.setText("💎 Купить PRO-ключ · @stepanetwork")
-            btn_buy.setTextColor(_safe_color("#38BDF8"))
+            btn_buy.setTextColor(_safe_color("#007791"))
             btn_buy.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.0)
             btn_buy.setGravity(Gravity.CENTER)
             buy_lp = LinearLayout.LayoutParams(-1, dp(40))
@@ -524,13 +591,13 @@ class CoreOnboarding:
 
             btn_skip = TextView(activity)
             btn_skip.setText("Пропустить (Lite-версия)")
-            btn_skip.setTextColor(_safe_color("#8E8E98"))
+            btn_skip.setTextColor(_safe_color("#8A8A96"))
             btn_skip.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5)
             btn_skip.setGravity(Gravity.CENTER)
             skip_bg = GradientDrawable()
             skip_bg.setShape(GradientDrawable.RECTANGLE)
-            skip_bg.setColor(Color.argb(180, 22, 19, 38))
-            skip_bg.setStroke(dp(1), _safe_color("#262630"))
+            skip_bg.setColor(Color.argb(255, 17, 17, 23))
+            skip_bg.setStroke(dp(1), _safe_color("#23232F"))
             skip_bg.setCornerRadius(float(dp(14)))
             btn_skip.setBackground(skip_bg)
             skip_lp = LinearLayout.LayoutParams(-1, dp(42))
@@ -547,7 +614,7 @@ class CoreOnboarding:
             hint_badge_tv = TextView(activity)
             hint_badge_tv.setText("💎 PRO-ВЕРСИЯ АКТИВИРОВАНА")
             hint_badge_tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-            hint_badge_tv.setTextColor(_safe_color("#38BDF8"))
+            hint_badge_tv.setTextColor(_safe_color("#007791"))
             hint_badge_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5)
             hint_badge_tv.setGravity(Gravity.CENTER)
             hint_badge_tv.setPadding(0, dp(2), 0, dp(4))
@@ -565,8 +632,8 @@ class CoreOnboarding:
             demo_box = FrameLayout(activity)
             demo_bg = GradientDrawable()
             demo_bg.setShape(GradientDrawable.RECTANGLE)
-            demo_bg.setColor(_safe_color("#0E0E13"))
-            demo_bg.setStroke(dp(1), _safe_color("#262630"))
+            demo_bg.setColor(_safe_color("#111117"))
+            demo_bg.setStroke(dp(1), _safe_color("#23232F"))
             demo_bg.setCornerRadius(float(dp(16)))
             demo_box.setBackground(demo_bg)
             demo_lp = LinearLayout.LayoutParams(-1, dp(104))
@@ -576,7 +643,7 @@ class CoreOnboarding:
             demo_top_glow = View(activity)
             dtg_bg = GradientDrawable()
             dtg_bg.setShape(GradientDrawable.RECTANGLE)
-            dtg_bg.setColor(_safe_color("#38BDF8"))
+            dtg_bg.setColor(_safe_color("#007791"))
             dtg_bg.setCornerRadius(float(dp(3)))
             demo_top_glow.setBackground(dtg_bg)
             dtg_lp = FrameLayout.LayoutParams(dp(96), dp(3))
@@ -590,7 +657,7 @@ class CoreOnboarding:
             dc_bg = GradientDrawable()
             dc_bg.setShape(GradientDrawable.OVAL)
             dc_bg.setColor(_safe_color("#040408"))
-            dc_bg.setStroke(dp(1), _safe_color("#262630"))
+            dc_bg.setStroke(dp(1), _safe_color("#23232F"))
             demo_cam.setBackground(dc_bg)
             dc_lp = FrameLayout.LayoutParams(dp(12), dp(12))
             dc_lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL
@@ -612,13 +679,13 @@ class CoreOnboarding:
 
             demo_finger = TextView(activity)
             demo_finger.setText("⌃")
-            demo_finger.setTextColor(_safe_color("#38BDF8"))
+            demo_finger.setTextColor(_safe_color("#007791"))
             demo_finger.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22.0)
             demo_finger.setTypeface(None, Typeface.BOLD)
             demo_finger.setGravity(Gravity.CENTER)
             df_bg = GradientDrawable()
             df_bg.setShape(GradientDrawable.OVAL)
-            df_bg.setColor(Color.argb(90, 38, 38, 48))
+            df_bg.setColor(Color.argb(90, 35, 35, 47))
             df_bg.setStroke(dp(1.5), Color.WHITE)
             demo_finger.setBackground(df_bg)
             df_lp = FrameLayout.LayoutParams(dp(30), dp(30))
@@ -633,18 +700,18 @@ class CoreOnboarding:
                 "Свайпни вверх от своего ника (или заголовка в любом чате) прямо к верхнему краю телефона.\n\n"
                 "Меню откроется мгновенно с плавной анимацией — работает даже во время переписки!"
             )
-            hint_desc_tv.setTextColor(_safe_color("#8E8E98"))
+            hint_desc_tv.setTextColor(_safe_color("#8A8A96"))
             hint_desc_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.2)
             hint_desc_tv.setGravity(Gravity.CENTER)
             hint_desc_tv.setPadding(dp(4), 0, dp(4), dp(14))
             step3_layout.addView(hint_desc_tv)
             swipe_test_tv = TextView(activity)
             swipe_test_tv.setText("☝ Проверь свайп: проведи пальцем вверх по карточке")
-            swipe_test_tv.setTextColor(_safe_color("#38BDF8"))
+            swipe_test_tv.setTextColor(_safe_color("#007791"))
             swipe_test_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
             swipe_test_tv.setGravity(Gravity.CENTER)
             swipe_test_tv.setPadding(dp(8), dp(10), dp(8), dp(10))
-            swipe_test_tv.setBackgroundColor(_safe_color("#101018"))
+            swipe_test_tv.setBackgroundColor(_safe_color("#111117"))
             class _SwipeTest(dynamic_proxy(jclass("android.view.View$OnTouchListener"))):
                 def onTouch(self_cb, view, event):
                     try:
@@ -679,7 +746,7 @@ class CoreOnboarding:
             btn_done_bg = GradientDrawable()
             btn_done_bg.setShape(GradientDrawable.RECTANGLE)
             btn_done_bg.setOrientation(GradientOrientation.LEFT_RIGHT)
-            btn_done_bg.setColors(self._to_int_arr([_safe_color("#38BDF8"), _safe_color("#38BDF8")]))
+            btn_done_bg.setColors(self._to_int_arr([_safe_color("#007791"), _safe_color("#007791")]))
             btn_done_bg.setCornerRadius(float(dp(14)))
             btn_done_hint.setBackground(btn_done_bg)
             done_lp = LinearLayout.LayoutParams(-1, dp(45))
@@ -709,6 +776,76 @@ class CoreOnboarding:
             overlay.addView(beam_left)
             overlay.addView(glow_outer)
             overlay.addView(card_holder)
+
+            # The source point sits safely below the camera cutout; light traces the frame outward.
+            edge_origin = View(activity)
+            origin_bg = GradientDrawable()
+            origin_bg.setShape(GradientDrawable.OVAL)
+            origin_bg.setColor(_safe_color("#55007791"))
+            edge_origin.setBackground(origin_bg)
+            origin_size = dp(8)
+            origin_lp = FrameLayout.LayoutParams(origin_size, origin_size)
+            origin_lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL
+            origin_lp.topMargin = max(sb_h + dp(14), edge_margin + dp(18))
+            edge_origin.setLayoutParams(origin_lp)
+            edge_origin.setAlpha(0.0)
+            overlay.addView(edge_origin)
+
+            showcase_views = []
+            showcase_specs = [
+                ("MODULES", "AyuCore  ·  ON", -1),
+                ("PRIVACY", "LOCAL  ·  SAFE", 1),
+                ("WORKSPACE", "FLOAT  ·  MOVE", 1),
+            ]
+            showcase_w = min(dp(96), max(dp(76), (sw - dp(52)) // 3))
+            showcase_h = dp(78)
+            showcase_gap = dp(7)
+            showcase_total = showcase_w * 3 + showcase_gap * 2
+            showcase_start_x = max(dp(8), (sw - showcase_total) // 2)
+            showcase_y = max(sb_h + dp(30), dp(62))
+            for showcase_index, (showcase_title, showcase_detail, side) in enumerate(showcase_specs):
+                showcase = FrameLayout(activity)
+                showcase_bg = GradientDrawable()
+                showcase_bg.setShape(GradientDrawable.RECTANGLE)
+                showcase_bg.setColor(_safe_color("#F4111117"))
+                showcase_bg.setStroke(dp(1), _safe_color("#3323232F"))
+                showcase_bg.setCornerRadius(float(dp(13)))
+                showcase.setBackground(showcase_bg)
+                showcase.setElevation(float(dp(8)))
+                showcase.setCameraDistance(float(dp(1200)))
+                showcase_lp = FrameLayout.LayoutParams(showcase_w, showcase_h)
+                showcase_lp.gravity = Gravity.TOP | Gravity.LEFT
+                showcase_lp.leftMargin = showcase_start_x + showcase_index * (showcase_w + showcase_gap)
+                showcase_lp.topMargin = showcase_y
+                showcase.setLayoutParams(showcase_lp)
+                showcase.setAlpha(0.0)
+                showcase.setScaleX(1.14)
+                showcase.setScaleY(1.14)
+                showcase.setRotationY(float(-46 if side < 0 else (46 if side > 0 else 0)))
+                showcase.setRotation(float(-3 if side < 0 else (3 if side > 0 else 0)))
+                showcase.setTranslationX(float(-sw * 0.58 if side < 0 else (sw * 0.58 if side > 0 else 0)))
+                showcase.setTranslationZ(float(dp(36)))
+                showcase_inner = LinearLayout(activity)
+                showcase_inner.setOrientation(LinearLayout.VERTICAL)
+                showcase_inner.setGravity(Gravity.CENTER)
+                showcase_inner.setPadding(dp(5), dp(7), dp(5), dp(6))
+                showcase.addView(showcase_inner, FrameLayout.LayoutParams(-1, -1))
+                showcase_title_tv = TextView(activity)
+                showcase_title_tv.setText(showcase_title)
+                showcase_title_tv.setTextColor(_safe_color("#00A896"))
+                showcase_title_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.0)
+                showcase_title_tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                showcase_title_tv.setGravity(Gravity.CENTER)
+                showcase_inner.addView(showcase_title_tv)
+                showcase_detail_tv = TextView(activity)
+                showcase_detail_tv.setText(showcase_detail)
+                showcase_detail_tv.setTextColor(_safe_color("#FFFFFF"))
+                showcase_detail_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5)
+                showcase_detail_tv.setGravity(Gravity.CENTER)
+                showcase_inner.addView(showcase_detail_tv)
+                overlay.addView(showcase)
+                showcase_views.append(showcase)
+
             root_group.addView(overlay)
             overlay.bringToFront()
 
@@ -747,7 +884,28 @@ class CoreOnboarding:
             t_full_sec = float(t_full_box_ms) / 1000.0
             shrink_duration = 1.80
 
-            overlay.animate().alpha(1.0).setDuration(750).start()
+            overlay.animate().alpha(1.0).setDuration(420).start()
+            edge_origin.setScaleX(0.25)
+            edge_origin.setScaleY(0.25)
+            edge_origin.animate().alpha(0.72).scaleX(1.8).scaleY(1.8).setDuration(260).setInterpolator(decel_interp).start()
+            beam_top.setVisibility(View.VISIBLE)
+            beam_right.setVisibility(View.VISIBLE)
+            beam_bottom.setVisibility(View.VISIBLE)
+            beam_left.setVisibility(View.VISIBLE)
+            beam_top.animate().alpha(0.82).scaleX(1.0).setStartDelay(110).setDuration(max(260, dur_h)).setInterpolator(decel_interp).start()
+            beam_right.animate().alpha(0.72).scaleY(1.0).setStartDelay(320).setDuration(max(260, dur_v)).setInterpolator(decel_interp).start()
+            beam_bottom.animate().alpha(0.76).scaleX(1.0).setStartDelay(530).setDuration(max(260, dur_h)).setInterpolator(decel_interp).start()
+            beam_left.animate().alpha(0.68).scaleY(1.0).setStartDelay(740).setDuration(max(260, dur_v)).setInterpolator(decel_interp).start()
+            edge_origin.animate().alpha(0.0).setStartDelay(280).setDuration(460).start()
+            for showcase_index, showcase in enumerate(showcase_views):
+                showcase.animate().alpha(0.96).scaleX(0.88).scaleY(0.88).rotationY(float((-8, 0, 8)[showcase_index])).rotation(0.0).translationX(0.0).translationZ(0.0).setStartDelay(650 + showcase_index * 90).setDuration(560).setInterpolator(decel_interp).start()
+                class _FadeShowcase(dynamic_proxy(Runnable)):
+                    def run(self_r):
+                        try:
+                            showcase.animate().alpha(0.0).setDuration(260).start()
+                        except Exception:
+                            pass
+                overlay.postDelayed(_FadeShowcase(), 1880 + showcase_index * 55)
 
             orientations = [
                 GradientOrientation.TL_BR,
