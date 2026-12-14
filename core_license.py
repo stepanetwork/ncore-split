@@ -47,6 +47,8 @@ class CoreLicense:
         key_text = str(self.get_setting("nc_license_key", "") or "").strip()
         if not key_text:
             return False
+        if bool(self.get_setting("nc_server_pro_verified", False)):
+            return str(self.get_setting("nc_license_tier", "") or "").lower() == "pro"
         payload = self._verify_license_key(key_text)
         if not payload:
             return False
@@ -516,40 +518,63 @@ class CoreLicense:
         return False
 
     def _activate_license_remote(self, key, key_id, on_success):
+        """Activate Worker-issued keys first; accept legacy RSA keys as fallback."""
         value = str(key or "").strip()
         endpoint = self._worker_url().rstrip("/")
         if not endpoint.startswith("https://"):
             self._toast("WORKER_URL должен использовать HTTPS", error=True)
             return
+
+        def finish_success(data):
+            self.set_setting("nc_license_key", value)
+            self.set_setting("nc_license_tier", "pro")
+            self.set_setting("nc_server_pro_verified", not bool(data.get("legacy_rsa_verified")))
+            trial_expiry = data.get("nc_trial_expires_at", data.get("trial_expires_at"))
+            if trial_expiry is not None:
+                try:
+                    self.set_setting("nc_trial_expires_at", int(trial_expiry or 0))
+                except Exception:
+                    pass
+            on_success()
+
         def task():
             error = None
             response_data = {}
+            accepted = False
             try:
-                body = json.dumps({"user_id": str(self._get_my_id()), "launch": False, "module": "", "tier": "PRO", "active_key": value}).encode("utf-8")
-                req = urllib.request.Request(endpoint + "/sync", data=body, headers={"Content-Type": "application/json", "User-Agent": "NullCore-Hub/4"}, method="POST")
+                body = json.dumps({"key": value, "user_id": str(self._get_my_id())}).encode("utf-8")
+                req = urllib.request.Request(endpoint + "/activate", data=body,
+                    headers={"Content-Type": "application/json", "User-Agent": "NullCore-Hub/5"}, method="POST")
                 with urllib.request.urlopen(req, timeout=15) as response:
-                    raw = response.read().decode("utf-8") or "{}"
-                    response_data = json.loads(raw)
-                if str(key_id or "") in [str(item) for item in (response_data.get("revoked_keys", []) or [])]:
-                    error = "Ключ отозван"
+                    response_data = json.loads(response.read().decode("utf-8") or "{}")
+                accepted = bool(response_data.get("ok") or response_data.get("valid"))
+                if not accepted:
+                    error = str(response_data.get("message") or response_data.get("error") or "Worker отклонил ключ")
             except urllib.error.HTTPError as exc:
                 try:
-                    raw = exc.read().decode("utf-8", "replace")
-                    detail = json.loads(raw) if raw else {}
-                    err = detail.get("error", {})
-                    error = str(err.get("message", err) if isinstance(err, dict) else err) or ("Worker HTTP " + str(exc.code))
+                    detail = json.loads(exc.read().decode("utf-8", "replace") or "{}")
+                    error = str(detail.get("message") or detail.get("error") or ("Worker HTTP " + str(exc.code)))
                 except Exception:
                     error = "Worker HTTP " + str(exc.code)
             except Exception as exc:
                 error = str(exc)
+
+            # Legacy signed NULL keys remain usable when Worker activation is unavailable.
+            if not accepted:
+                fallback = self._verify_license_key(value)
+                if fallback and fallback.get("user_id") in ("0", str(self._get_my_id())):
+                    expires = int(fallback.get("expires_at", 0) or 0)
+                    if not expires or int(time.time()) < expires:
+                        response_data = {"legacy_rsa_verified": True}
+                        accepted = True
+
             def finish():
-                if error:
-                    self._toast("Активация: " + error, error=True)
+                if accepted:
+                    finish_success(response_data)
                 else:
-                    on_success()
+                    self._toast("Активация: " + str(error or "Ключ не подтверждён Worker"), error=True)
             try:
                 client_utils.run_on_ui_thread(finish)
             except Exception:
                 finish()
         threading.Thread(target=task, daemon=True).start()
-
