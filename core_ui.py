@@ -87,6 +87,10 @@ class CoreUI:
             menu_overlay.setFocusable(True)
             menu_overlay.setBackgroundColor(Color.argb(248, 9, 9, 13))
             menu_overlay.setAlpha(0.0)
+            try:
+                menu_overlay.setFrameRate(120.0, 0)
+            except Exception:
+                pass
 
             edge_views = []
 
@@ -203,6 +207,12 @@ class CoreUI:
                 except Exception:
                     pass
 
+                for tile in dashboard_tiles:
+                    try:
+                        tile.animate().scaleX(1.28).scaleY(1.28).alpha(0.0).setDuration(200).start()
+                    except Exception:
+                        pass
+
                 class _RemMenuRun(dynamic_proxy(Runnable)):
                     def run(self_r):
                         try:
@@ -216,8 +226,8 @@ class CoreUI:
                 bento_stage.setPivotX(float(grid_w) * 0.5)
                 bento_stage.setPivotY(0.0)
                 bento_stage.animate().translationY(-float(dp(42))).scaleX(0.28).scaleY(0.10).alpha(0.0).setDuration(240).setInterpolator(smooth_close).start()
-                menu_overlay.animate().alpha(0.0).setDuration(220).start()
-                menu_overlay.postDelayed(_RemMenuRun(), 250)
+                menu_overlay.animate().alpha(0.0).setDuration(200).start()
+                menu_overlay.postDelayed(_RemMenuRun(), 205)
 
             # ================= ВЫДВИЖНАЯ ПАНЕЛЬ ВЫБОРА (ДЛЯ SELECTOR-ЭЛЕМЕНТОВ) =================
             pk_hdr = LinearLayout(activity)
@@ -930,6 +940,7 @@ class CoreUI:
                     return _RowC()
 
                 m_row.setOnClickListener(_make_row_click())
+                self._attach_spring_touch(m_row)
                 b1_list.addView(m_row)
 
             b1_scroll.addView(b1_list)
@@ -990,7 +1001,7 @@ class CoreUI:
 
             dashboard = LinearLayout(activity)
             dashboard.setOrientation(LinearLayout.VERTICAL)
-            dashboard.setPadding(dp(5), dp(4), dp(5), dp(8))
+            dashboard.setPadding(dp(16), dp(4), dp(16), dp(8))
             dashboard.setClipChildren(False)
             dashboard.setClipToPadding(False)
             dashboard_scroll = ScrollView(activity)
@@ -1036,6 +1047,7 @@ class CoreUI:
                     sub.setPadding(0, dp(2), 0, dp(3))
                     shell.addView(sub)
                 dashboard_tiles.append(shell)
+                self._attach_spring_touch(shell)
                 return shell
 
             def _dash_row(left, right, height_dp):
@@ -1072,10 +1084,11 @@ class CoreUI:
                             pass
                         action()
                 button.setOnClickListener(DashAction())
+                self._attach_spring_touch(button)
                 return button
 
             # 1. Tools.
-            tools_card = _dash_card("ИНСТРУМЕНТЫ", "Криптер · OTA · настройки")
+            tools_card = _dash_card("ИНСТРУМЕНТЫ")
             _dash_action(tools_card, "🔐  Шифр / Криптер", lambda: self._export_encrypted_bundle(0), True)
             _dash_action(tools_card, "↻  Обновление модулей (OTA)", lambda: self._sync_all_modules())
             _dash_action(tools_card, "⚙  Настройки ядра", lambda: self._navigate_to_page("main"))
@@ -1104,7 +1117,7 @@ class CoreUI:
 
             # 2. Compact module toggles and tier badge.
             tier = "OWNER" if owner_user else ("PRO" if self._is_pro_activated() else "LITE")
-            modules_card = _dash_card("МОДУЛИ", "Тап по названию — Workspace")
+            modules_card = _dash_card("МОДУЛИ")
             modules_card.setClipChildren(False)
             modules_card.setClipToPadding(False)
             tier_badge = TextView(activity)
@@ -1170,14 +1183,15 @@ class CoreUI:
                             self._open_module_workspace(mid)
                     return OpenModule()
                 module_row.setOnClickListener(_make_module_open())
+                self._attach_spring_touch(module_row)
                 module_col.addView(module_row)
             _dash_row(tools_card, modules_card, 230)
 
             # 3. Wide version, Worker health and global announcement.
-            status_card = _dash_card("nullcore v5.1", "Подключение Worker API")
+            status_card = _dash_card("nullcore v5.1")
             status_card.setBackground(_dash_shape("#171720", "#23232F", 14))
             connection = TextView(activity)
-            connection.setText("◌  Проверка подключения…")
+            connection.setText("◌  nullcore v5.1 • Синхронизация...")
             connection.setTextColor(_safe_color("#8A8A96"))
             connection.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
             status_card.addView(connection)
@@ -1195,15 +1209,15 @@ class CoreUI:
             def _ping_worker():
                 endpoint = str(self._worker_url() or "").rstrip("/")
                 if not endpoint.startswith("https://"):
-                    result = ("○  Worker не настроен", "#8A8A96")
+                    result = ("◌  nullcore v5.1 • Синхронизация...", "#8A8A96")
                 else:
                     try:
                         request = urllib.request.Request(endpoint + "/health", headers={"Accept": "application/json"})
                         with urllib.request.urlopen(request, timeout=5) as response:
                             ok = 200 <= int(response.getcode()) < 400
-                        result = (("●  Worker API подключён", "#00A896") if ok else ("○  Worker API недоступен", "#8A8A96"))
+                        result = (("●  nullcore v5.1 • Online", "#00A896") if ok else ("◌  nullcore v5.1 • Синхронизация...", "#8A8A96"))
                     except Exception:
-                        result = ("○  Worker API недоступен", "#8A8A96")
+                        result = ("◌  nullcore v5.1 • Синхронизация...", "#8A8A96")
                 def _update_ping():
                     connection.setText(result[0])
                     connection.setTextColor(_safe_color(result[1]))
@@ -1214,7 +1228,7 @@ class CoreUI:
             threading.Thread(target=_ping_worker, daemon=True).start()
 
             # 4. Profile, remaining subscription and quick activation.
-            profile = _dash_card("ПРОФИЛЬ", "Telegram ID · тариф · подписка")
+            profile = _dash_card("ПРОФИЛЬ")
             try:
                 account_id = int(self._get_my_id())
             except Exception:
@@ -1364,16 +1378,16 @@ class CoreUI:
                 dx, dy = tile_origins[tile_index % len(tile_origins)]
                 tile.setPivotX(float(grid_w) * 0.5)
                 tile.setPivotY(float(dp(36)))
-                tile.setScaleX(1.38)
-                tile.setScaleY(1.38)
+                tile.setScaleX(1.55)
+                tile.setScaleY(1.55)
                 tile.setAlpha(0.0)
-                tile.setTranslationX(float(dx * dp(18)))
-                tile.setTranslationY(float(dy * dp(20)))
-                tile.setTranslationZ(float(dp(36)))
+                tile.setTranslationX(float(dx * dp(24)))
+                tile.setTranslationY(float(dy * dp(24)))
+                tile.setTranslationZ(float(dp(48)))
                 tile.setRotationY(float(dx * 12))
                 tile.setCameraDistance(float(dp(1200)))
                 tile.setTranslationZ(float(dp(36)))
-                tile.animate().translationX(0.0).translationY(0.0).translationZ(0.0).scaleX(1.0).scaleY(1.0).rotationY(0.0).alpha(1.0).setStartDelay(tile_index * 25).setDuration(340).setInterpolator(smooth_open).start()
+                tile.animate().translationX(0.0).translationY(0.0).translationZ(0.0).scaleX(1.0).scaleY(1.0).rotationY(0.0).alpha(1.0).setStartDelay(tile_index * 32).setDuration(380).setInterpolator(smooth_open).start()
 
             orientations = [
                 GradientOrientation.TL_BR,

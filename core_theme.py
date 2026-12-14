@@ -113,6 +113,38 @@ class CoreTheme:
             pass
         return dp_fn(32)
 
+    def _get_navigation_bar_height(self, activity, dp_fn):
+        try:
+            res = activity.getResources()
+            rid = int(res.getIdentifier("navigation_bar_height", "dimen", "android"))
+            if rid > 0:
+                return int(res.getDimensionPixelSize(rid))
+        except Exception:
+            pass
+        return dp_fn(24)
+
+    def _attach_spring_touch(self, view):
+        """Add press feedback without consuming clicks or child gestures."""
+        try:
+            Touch = jclass("android.view.View$OnTouchListener")
+            OvershootInterpolator = jclass("android.view.animation.OvershootInterpolator")
+            interp = OvershootInterpolator(1.2)
+            class SpringTouch(dynamic_proxy(Touch)):
+                def onTouch(self_cb, target, event):
+                    try:
+                        action = int(event.getActionMasked())
+                        if action == 0:
+                            target.animate().scaleX(0.955).scaleY(0.955).setDuration(85).start()
+                        elif action in (1, 3):
+                            target.animate().scaleX(1.0).scaleY(1.0).setDuration(150).setInterpolator(interp).start()
+                    except Exception:
+                        pass
+                    return False
+            view.setOnTouchListener(SpringTouch())
+        except Exception:
+            pass
+        return view
+
     def _is_gesture_screen_allowed(self, frag):
         if frag is None:
             return False

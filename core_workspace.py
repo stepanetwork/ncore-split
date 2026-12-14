@@ -798,6 +798,16 @@ class CoreWorkspace:
             sw, sh = int(dm.widthPixels), int(dm.heightPixels)
             dp = lambda n: int(float(n) * density + 0.5)
             root = act.getWindow().getDecorView()
+            try:
+                sb_h = int(self._get_status_bar_height(act, root, dp))
+            except Exception:
+                sb_h = dp(28)
+            try:
+                nav_h = int(self._get_navigation_bar_height(act, dp))
+            except Exception:
+                nav_h = dp(24)
+            if sb_h <= 0: sb_h = dp(28)
+            if nav_h <= 0: nav_h = dp(24)
             overlay = Frame(act)
             overlay.setClickable(True)
             overlay.setFocusable(True)
@@ -815,8 +825,10 @@ class CoreWorkspace:
                 ("ayucore", "AyuCore", "ayu"),
                 ("autoroll", "AutoRoll", "autoroll"),
                 ("friends", "Friends", "trololo"),
+                ("gifttrader_helper", "GiftTrader Helper", "gifttrader_helper"),
             ]
             windows = {}
+            dock_tabs = {}
             canvas = Frame(act)
             overlay.addView(canvas, Frame.LayoutParams(-1, -1))
             top = Linear(act)
@@ -838,6 +850,7 @@ class CoreWorkspace:
             close.setPadding(dp(12), dp(4), dp(4), dp(4))
             top.addView(close)
             top_lp = Frame.LayoutParams(-1, -2, Gravity.TOP)
+            top_lp.topMargin = sb_h + dp(10)
             overlay.addView(top, top_lp)
 
             dock_scroll = Horizontal(act)
@@ -851,7 +864,8 @@ class CoreWorkspace:
 
             max_w = max(dp(220), min(dp(360), sw - dp(28)))
             max_h = max(dp(220), min(dp(430), sh - dp(150)))
-            min_w, min_h = min(dp(220), max_w), min(dp(180), max_h)
+            min_w, min_h = min(dp(210), max_w), min(dp(160), max_h)
+            max_w = max(min_w, sw - dp(16))
 
             def _save_geometry(module_id, window):
                 try:
@@ -870,6 +884,13 @@ class CoreWorkspace:
                         item["view"].bringToFront()
                         item["view"].setElevation(float(dp(18)))
                         item["view"].setTranslationZ(float(dp(18)))
+                    except Exception:
+                        pass
+                for tab_id, tab in list(dock_tabs.items()):
+                    try:
+                        bg = tab.getBackground()
+                        bg.setStroke(dp(1.5) if tab_id in windows else dp(1), _safe_color("#00A896" if tab_id in windows else "#23232F"))
+                        bg.invalidateSelf()
                     except Exception:
                         pass
 
@@ -907,7 +928,7 @@ class CoreWorkspace:
                 x = int(self.get_setting("nc_workspace_%s_x" % module_id, max(dp(8), (sw - w) // 2)))
                 y = int(self.get_setting("nc_workspace_%s_y" % module_id, max(dp(60), (sh - h) // 2)))
                 x = max(0, min(max(0, sw - w), x))
-                y = max(dp(42), min(max(dp(42), sh - h - dp(48)), y))
+                y = max(sb_h + dp(56), min(max(sb_h + dp(56), sh - nav_h - dp(68) - h), y))
                 shell_lp = Frame.LayoutParams(w, h)
                 shell_lp.gravity = Gravity.TOP | Gravity.LEFT
                 shell_lp.leftMargin, shell_lp.topMargin = x, y
@@ -949,6 +970,10 @@ class CoreWorkspace:
                 body.addView(resize, Linear.LayoutParams(-1, dp(20)))
                 windows[module_id] = {"view": shell, "scroll": scroll, "contents": contents, "minimize": minimize}
                 canvas.addView(shell)
+                shell.setAlpha(0.0)
+                shell.setScaleX(0.84)
+                shell.setScaleY(0.84)
+                shell.animate().alpha(1.0).scaleX(1.0).scaleY(1.0).setDuration(220).start()
                 _focus(module_id)
 
                 if mod is None or not hasattr(mod, "get_settings_items"):
@@ -1085,6 +1110,16 @@ class CoreWorkspace:
                         error.setTextSize(12)
                         contents.addView(error)
 
+                class FocusWindow(dynamic_proxy(Touch)):
+                    def onTouch(self_cb, view, event):
+                        try:
+                            if int(event.getActionMasked()) == 0:
+                                _focus(module_id)
+                        except Exception:
+                            pass
+                        return False
+                shell.setClickable(True)
+                shell.setOnTouchListener(FocusWindow())
                 drag = {"sx": 0.0, "sy": 0.0, "x": x, "y": y}
                 class DragWindow(dynamic_proxy(Touch)):
                     def onTouch(self_cb, view, event):
@@ -1101,7 +1136,7 @@ class CoreWorkspace:
                                 dy = int(float(event.getRawY()) - drag["sy"])
                                 lp = shell.getLayoutParams()
                                 lp.leftMargin = max(0, min(max(0, sw - int(lp.width)), drag["x"] + dx))
-                                lp.topMargin = max(dp(42), min(max(dp(42), sh - int(lp.height) - dp(48)), drag["y"] + dy))
+                                lp.topMargin = max(sb_h + dp(56), min(max(sb_h + dp(56), sh - nav_h - dp(68) - int(lp.height)), drag["y"] + dy))
                                 shell.setLayoutParams(lp)
                                 return True
                             if action == 1:
@@ -1127,8 +1162,8 @@ class CoreWorkspace:
                                 dx = int(float(event.getRawX()) - size_state["sx"])
                                 dy = int(float(event.getRawY()) - size_state["sy"])
                                 lp = shell.getLayoutParams()
-                                lp.width = max(min_w, min(max_w, size_state["w"] + dx))
-                                lp.height = max(min_h, min(max_h, size_state["h"] + dy))
+                                lp.width = max(min_w, min(sw - dp(16), size_state["w"] + dx))
+                                lp.height = max(min_h, min(sh - sb_h - nav_h - dp(124), size_state["h"] + dy))
                                 shell.setLayoutParams(lp)
                                 return True
                             if action == 1:
@@ -1170,7 +1205,9 @@ class CoreWorkspace:
                 class OpenTab(dynamic_proxy(Click)):
                     def onClick(self_cb, view):
                         _open_window(module_id, label, cloud_id)
+                dock_tabs[module_id] = tab
                 tab.setOnClickListener(OpenTab())
+                self._attach_spring_touch(tab)
 
             class CloseWorkspace(dynamic_proxy(Click)):
                 def onClick(self_cb, view):
@@ -1186,6 +1223,8 @@ class CoreWorkspace:
                     if module_id == initial_module or cloud_id == initial_module:
                         _open_window(module_id, label, cloud_id)
                         break
+            else:
+                _open_window("trololo", "Trololo", "trololo")
             return overlay
         except Exception as exc:
             self._toast("Не удалось открыть Workspace: " + str(exc), error=True)

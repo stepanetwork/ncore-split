@@ -159,6 +159,19 @@ class CoreOnboarding:
             def dp(val):
                 return int(val * density)
 
+            try:
+                sb_h = int(self._get_status_bar_height(activity, decor_view, dp))
+            except Exception:
+                sb_h = dp(28)
+            try:
+                nav_h = int(self._get_navigation_bar_height(activity, dp))
+            except Exception:
+                nav_h = dp(24)
+            if sb_h <= 0:
+                sb_h = dp(28)
+            if nav_h <= 0:
+                nav_h = dp(24)
+
             def lerp_rgb(rgb1, rgb2, t_val):
                 f = max(0.0, min(1.0, float(t_val)))
                 r = int(rgb1[0] + (rgb2[0] - rgb1[0]) * f)
@@ -184,8 +197,12 @@ class CoreOnboarding:
             overlay = FrameLayout(activity)
             overlay.setClickable(True)
             overlay.setFocusable(True)
-            overlay.setBackgroundColor(Color.argb(244, 9, 9, 13))
+            overlay.setBackgroundColor(_safe_color("#F609090D"))
             overlay.setAlpha(0.0)
+            try:
+                overlay.setFrameRate(120.0, 0)
+            except Exception:
+                pass
 
             edge_views = []
             edge_depth = dp(54)
@@ -252,6 +269,7 @@ class CoreOnboarding:
                 ]))
                 bg.setCornerRadius(float(dp(2)))
                 b_view.setBackground(bg)
+                b_view.setAlpha(0.0)
 
             lp_top = FrameLayout.LayoutParams(full_w, beam_thick)
             lp_top.gravity = Gravity.TOP | Gravity.LEFT
@@ -315,6 +333,8 @@ class CoreOnboarding:
             card_holder = FrameLayout(activity)
             card_params = FrameLayout.LayoutParams(card_w - dp(6), card_h - dp(6))
             card_params.gravity = Gravity.CENTER
+            card_params.topMargin = sb_h
+            card_params.bottomMargin = nav_h
             card_holder.setLayoutParams(card_params)
 
             card_inner_bg = GradientDrawable()
@@ -359,14 +379,82 @@ class CoreOnboarding:
             mod_checkboxes = {}
             mod_box_bgs = []
             animated_step1_views = [title_tv, sub_tv]
+            module_row = LinearLayout(activity)
+            module_row.setOrientation(LinearLayout.HORIZONTAL)
+            module_row_lp = LinearLayout.LayoutParams(-1, dp(210))
+            module_row_lp.bottomMargin = dp(8)
+            module_row.setLayoutParams(module_row_lp)
+            module_list_card = LinearLayout(activity)
+            module_list_card.setOrientation(LinearLayout.VERTICAL)
+            module_list_card.setPadding(dp(8), dp(7), dp(6), dp(5))
+            module_list_card.setBackgroundColor(_safe_color("#EAEAEF"))
+            module_preview_card = LinearLayout(activity)
+            module_preview_card.setOrientation(LinearLayout.VERTICAL)
+            module_preview_card.setPadding(dp(10), dp(9), dp(9), dp(7))
+            module_preview_bg = GradientDrawable()
+            module_preview_bg.setShape(GradientDrawable.RECTANGLE)
+            module_preview_bg.setColor(_safe_color("#111117"))
+            module_preview_bg.setStroke(dp(1), _safe_color("#23232F"))
+            module_preview_bg.setCornerRadius(float(dp(12)))
+            module_preview_card.setBackground(module_preview_bg)
+            list_lp = LinearLayout.LayoutParams(0, -1, 1.0)
+            list_lp.rightMargin = dp(5)
+            module_row.addView(module_list_card, list_lp)
+            preview_lp = LinearLayout.LayoutParams(0, -1, 1.0)
+            preview_lp.leftMargin = dp(5)
+            module_row.addView(module_preview_card, preview_lp)
+            module_list_title = TextView(activity)
+            module_list_title.setText("МОДУЛИ")
+            module_list_title.setTextColor(_safe_color("#0E0E13"))
+            module_list_title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
+            module_list_title.setTypeface(None, Typeface.BOLD)
+            module_list_card.addView(module_list_title)
+            module_list_scroll = ScrollView(activity)
+            module_list_scroll.setVerticalScrollBarEnabled(False)
+            module_list_scroll.setLayoutParams(LinearLayout.LayoutParams(-1, 0, 1.0))
+            module_list = LinearLayout(activity)
+            module_list.setOrientation(LinearLayout.VERTICAL)
+            module_list_scroll.addView(module_list)
+            module_list_card.addView(module_list_scroll)
+            preview_title = TextView(activity)
+            preview_title.setText("Выберите модуль")
+            preview_title.setTextColor(_safe_color("#00A896"))
+            preview_title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
+            preview_title.setTypeface(None, Typeface.BOLD)
+            module_preview_card.addView(preview_title)
+            preview_desc = TextView(activity)
+            preview_desc.setText("Краткое описание появится здесь.")
+            preview_desc.setTextColor(_safe_color("#EAEAEF"))
+            preview_desc.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
+            preview_desc.setPadding(0, dp(6), 0, dp(5))
+            module_preview_card.addView(preview_desc)
+            preview_demo = TextView(activity)
+            preview_demo.setText("ПРЕДВАРИТЕЛЬНЫЙ ПРОСМОТР")
+            preview_demo.setTextColor(_safe_color("#8A8A96"))
+            preview_demo.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5)
+            module_preview_card.addView(preview_demo)
+            def _preview_module(title, description):
+                preview_title.setText(title)
+                preview_desc.setText(description)
+                for preview_view in (preview_title, preview_desc, preview_demo):
+                    preview_view.setAlpha(0.0)
+                    preview_view.setTranslationY(float(dp(8)))
+                    preview_view.animate().alpha(1.0).translationY(0.0).setDuration(180).start()
+            animated_step1_views.append(module_row)
 
-            for mod_id, meta in CLOUD_REGISTRY.items():
+            onboarding_modules = list(CLOUD_REGISTRY.items())
+            if "friends" not in CLOUD_REGISTRY:
+                onboarding_modules.append(("friends", {"full_name": "🤝 Friends", "subtext": "Френдлист и инструменты друзей", "pro_only": True}))
+            if "gifttrader_helper" not in CLOUD_REGISTRY:
+                onboarding_modules.append(("gifttrader_helper", {"full_name": "🎁 GiftTrader Helper", "subtext": "Помощник для торговли подарками", "pro_only": True}))
+
+            for mod_id, meta in onboarding_modules:
                 mod_box = LinearLayout(activity)
                 mod_box.setOrientation(LinearLayout.VERTICAL)
                 mod_bg = GradientDrawable()
                 mod_bg.setShape(GradientDrawable.RECTANGLE)
-                mod_bg.setColor(_safe_color("#111117"))
-                mod_bg.setStroke(dp(1), _safe_color("#23232F"))
+                mod_bg.setColor(_safe_color("#EAEAEF"))
+                mod_bg.setStroke(dp(1), _safe_color("#D5D5DE"))
                 mod_bg.setCornerRadius(float(dp(14)))
                 mod_box.setBackground(mod_bg)
                 mod_box.setPadding(dp(10), dp(7), dp(10), dp(7))
@@ -378,21 +466,28 @@ class CoreOnboarding:
                 cb = CheckBox(activity)
                 tag_pro = "  [PRO]" if meta.get("pro_only") else "  [Lite / PRO]"
                 cb.setText(f"{meta['full_name']}{tag_pro}")
-                cb.setTextColor(Color.WHITE)
-                cb.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5)
+                cb.setTextColor(_safe_color("#0E0E13"))
+                cb.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
                 cb.setChecked(True)
                 mod_checkboxes[mod_id] = cb
                 mod_box.addView(cb)
 
                 desc_tv = TextView(activity)
                 desc_tv.setText(meta["subtext"])
-                desc_tv.setTextColor(_safe_color("#8A8A96"))
+                desc_tv.setTextColor(_safe_color("#4A4A55"))
                 desc_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
                 desc_tv.setPadding(dp(32), 0, dp(4), dp(2))
                 mod_box.addView(desc_tv)
 
-                step1_layout.addView(mod_box)
-                animated_step1_views.append(mod_box)
+                module_list.addView(mod_box)
+                def _make_preview_click(name=meta["full_name"], description=meta["subtext"]):
+                    class PreviewClick(dynamic_proxy(OnClickListener)):
+                        def onClick(self_cb, view):
+                            _preview_module(name, description)
+                    return PreviewClick()
+                mod_box.setOnClickListener(_make_preview_click())
+
+            step1_layout.addView(module_row)
 
             eula_box = TextView(activity)
             eula_box.setText(
@@ -411,6 +506,21 @@ class CoreOnboarding:
             eula_cb.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5)
             eula_cb.setChecked(False)
             step1_layout.addView(eula_cb)
+            class _PolicySpringSettle(dynamic_proxy(Runnable)):
+                def run(self_r):
+                    eula_cb.animate().scaleX(1.0).scaleY(1.0).setDuration(100).start()
+            class _PolicySpringPeak(dynamic_proxy(Runnable)):
+                def run(self_r):
+                    eula_cb.animate().scaleX(1.08).scaleY(1.08).setDuration(80).withEndAction(_PolicySpringSettle()).start()
+            class _PolicyClick(dynamic_proxy(OnClickListener)):
+                def onClick(self_cb, view):
+                    accepted = bool(eula_cb.isChecked())
+                    btn_next.setTextColor(_safe_color("#09090D" if accepted else "#8A8A96"))
+                    btn_next_bg.setColor(_safe_color("#FFFFFF" if accepted else "#1C1C24"))
+                    btn_next_bg.setStroke(dp(1), _safe_color("#FFFFFF" if accepted else "#23232F"))
+                    btn_next_bg.invalidateSelf()
+                    eula_cb.animate().scaleX(0.85).scaleY(0.85).setDuration(75).withEndAction(_PolicySpringPeak()).start()
+            eula_cb.setOnClickListener(_PolicyClick())
             animated_step1_views.append(eula_cb)
 
             privacy_link = TextView(activity)
@@ -433,8 +543,8 @@ class CoreOnboarding:
             privacy_link.setOnClickListener(_PrivacyClick())
 
             btn_next = TextView(activity)
-            btn_next.setText("Далее  ➔")
-            btn_next.setTextColor(Color.WHITE)
+            btn_next.setText("Продолжить")
+            btn_next.setTextColor(_safe_color("#8A8A96"))
             btn_next.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.0)
             btn_next.setGravity(Gravity.CENTER)
             btn_next_bg = GradientDrawable()
@@ -443,6 +553,8 @@ class CoreOnboarding:
             btn_next_bg.setColors(self._to_int_arr([_safe_color("#007791"), _safe_color("#007791")]))
             btn_next_bg.setCornerRadius(float(dp(14)))
             btn_next.setBackground(btn_next_bg)
+            btn_next_bg.setColor(_safe_color("#1C1C24"))
+            btn_next_bg.setStroke(dp(1), _safe_color("#23232F"))
             btn_next_lp = LinearLayout.LayoutParams(-1, dp(43))
             btn_next_lp.topMargin = dp(10)
             btn_next.setLayoutParams(btn_next_lp)
@@ -819,11 +931,11 @@ class CoreOnboarding:
                 showcase_lp.topMargin = showcase_y
                 showcase.setLayoutParams(showcase_lp)
                 showcase.setAlpha(0.0)
-                showcase.setScaleX(1.14)
-                showcase.setScaleY(1.14)
-                showcase.setRotationY(float(-46 if side < 0 else (46 if side > 0 else 0)))
+                showcase.setScaleX(1.32)
+                showcase.setScaleY(1.32)
+                showcase.setRotationY(float(-18 if side < 0 else (18 if side > 0 else 0)))
                 showcase.setRotation(float(-3 if side < 0 else (3 if side > 0 else 0)))
-                showcase.setTranslationX(float(-sw * 0.58 if side < 0 else (sw * 0.58 if side > 0 else 0)))
+                showcase.setTranslationX(float(-sw * 0.45 if side < 0 else (sw * 0.45 if side > 0 else 0)))
                 showcase.setTranslationZ(float(dp(36)))
                 showcase_inner = LinearLayout(activity)
                 showcase_inner.setOrientation(LinearLayout.VERTICAL)
@@ -872,7 +984,7 @@ class CoreOnboarding:
                 pass
 
             total_perim = float(full_w * 2 + full_h * 2)
-            total_trace_ms = 1620.0
+            total_trace_ms = 900.0
             dur_h = int(total_trace_ms * (float(full_w) / total_perim))
             dur_v = int(total_trace_ms * (float(full_h) / total_perim))
 
@@ -892,13 +1004,13 @@ class CoreOnboarding:
             beam_right.setVisibility(View.VISIBLE)
             beam_bottom.setVisibility(View.VISIBLE)
             beam_left.setVisibility(View.VISIBLE)
-            beam_top.animate().alpha(0.82).scaleX(1.0).setStartDelay(110).setDuration(max(260, dur_h)).setInterpolator(decel_interp).start()
-            beam_right.animate().alpha(0.72).scaleY(1.0).setStartDelay(320).setDuration(max(260, dur_v)).setInterpolator(decel_interp).start()
-            beam_bottom.animate().alpha(0.76).scaleX(1.0).setStartDelay(530).setDuration(max(260, dur_h)).setInterpolator(decel_interp).start()
-            beam_left.animate().alpha(0.68).scaleY(1.0).setStartDelay(740).setDuration(max(260, dur_v)).setInterpolator(decel_interp).start()
+            beam_top.setScaleX(1.0)
+            beam_right.setScaleY(1.0)
+            beam_bottom.setScaleX(1.0)
+            beam_left.setScaleY(1.0)
             edge_origin.animate().alpha(0.0).setStartDelay(280).setDuration(460).start()
             for showcase_index, showcase in enumerate(showcase_views):
-                showcase.animate().alpha(0.96).scaleX(0.88).scaleY(0.88).rotationY(float((-8, 0, 8)[showcase_index])).rotation(0.0).translationX(0.0).translationZ(0.0).setStartDelay(650 + showcase_index * 90).setDuration(560).setInterpolator(decel_interp).start()
+                showcase.animate().alpha(0.96).scaleX(1.0).scaleY(1.0).rotationY(0.0).rotation(0.0).translationX(0.0).translationZ(0.0).setStartDelay(180 + showcase_index * 32).setDuration(420).setInterpolator(decel_interp).start()
                 class _FadeShowcase(dynamic_proxy(Runnable)):
                     def run(self_r):
                         try:
@@ -925,8 +1037,14 @@ class CoreOnboarding:
                     el = time.time() - anim_state["start_t"]
 
                     try:
+                        glow_phase = max(0.0, min(1.0, el / 0.9))
+                        glow_alpha = 0.42 * (1.0 - abs(glow_phase - 0.5) * 2.0)
+                        for edge in (beam_top, beam_right, beam_bottom, beam_left):
+                            edge.setAlpha(float(glow_alpha))
+                        frame_dt = min(0.05, max(0.0, el - anim_state.get("last_frame_t", el)))
+                        anim_state["last_frame_t"] = el
                         for pt in particles:
-                            pt["y"] -= pt["vy"] * 0.016
+                            pt["y"] -= pt["vy"] * frame_dt
                             if pt["y"] < -dp(12):
                                 pt["y"] = float(sh + dp(12))
                                 pt["x"] = random.uniform(dp(12), sw - dp(12))
@@ -1012,9 +1130,10 @@ class CoreOnboarding:
                     try:
                         step1_layout.setVisibility(View.GONE)
                         step2_layout.setAlpha(0.0)
+                        step2_layout.setScaleX(0.92)
                         step2_layout.setTranslationX(float(dp(36)))
                         step2_layout.setVisibility(View.VISIBLE)
-                        step2_layout.animate().alpha(1.0).translationX(0.0).setDuration(340).start()
+                        step2_layout.animate().alpha(1.0).scaleX(1.0).translationX(0.0).setDuration(260).start()
                     except Exception:
                         pass
 
@@ -1030,7 +1149,7 @@ class CoreOnboarding:
                         for m_id, cb_view in mod_checkboxes.items():
                             self.set_setting(f"mod_enable_{m_id}", bool(cb_view.isChecked()))
 
-                        step1_layout.animate().alpha(0.0).translationX(-float(dp(36))).setDuration(240).start()
+                        step1_layout.animate().alpha(0.0).scaleX(0.92).translationX(-float(dp(36))).setDuration(260).start()
                         overlay.postDelayed(_SwitchStep2Runnable(), 230)
                     except Exception:
                         anim_state["step2_switching"] = False
@@ -1118,9 +1237,13 @@ class CoreOnboarding:
                     _close_wizard_final()
 
             btn_next.setOnClickListener(_OnNextClick())
+            self._attach_spring_touch(btn_next)
             btn_activate.setOnClickListener(_OnActivateProClick())
+            self._attach_spring_touch(btn_activate)
             btn_skip.setOnClickListener(_OnSkipLiteClick())
+            self._attach_spring_touch(btn_skip)
             btn_done_hint.setOnClickListener(_OnDoneHintClick())
+            self._attach_spring_touch(btn_done_hint)
         except Exception as e:
             self.onboarding_showing = False
             self.onboarding_cooldown = time.time() + 30.0
