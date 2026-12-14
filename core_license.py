@@ -1,0 +1,555 @@
+# Loaded into the shared namespace by nullcore-hub.plugin.
+import os
+import sys
+import time
+import math
+import random
+import zlib
+import json
+import base64
+import hashlib
+import builtins
+import threading
+import urllib.request
+import urllib.error
+import client_utils
+from java import jclass, dynamic_proxy
+from base_plugin import BasePlugin
+from ui.bulletin import BulletinHelper
+
+class CoreLicense:
+    def _set_lite_test_mode(self, value):
+        enabled = bool(value)
+        self.set_setting("nc_force_lite_test", enabled)
+        if enabled:
+            for mod_id, meta in CLOUD_REGISTRY.items():
+                if meta.get("pro_only"):
+                    self.set_setting("mod_enable_" + mod_id, False)
+                    loaded = self.loaded_modules.pop(mod_id, None)
+                    try:
+                        if loaded is not None and hasattr(loaded, "on_unload"):
+                            loaded.on_unload()
+                    except Exception:
+                        pass
+            self._toast("Режим LITE включён: PRO-модули отключены")
+        else:
+            self._toast("Режим тестирования LITE отключён; для PRO нужен ключ")
+
+    def _is_pro_activated(self):
+        # Optional QA override keeps PRO locked during LITE testing, even for admin.
+        if bool(self.get_setting("nc_force_lite_test", False)):
+            return False
+        try:
+            if int(self.get_setting("nc_trial_expires_at", 0) or 0) > int(time.time()):
+                return True
+        except Exception:
+            pass
+        key_text = str(self.get_setting("nc_license_key", "") or "").strip()
+        if not key_text:
+            return False
+        payload = self._verify_license_key(key_text)
+        if not payload:
+            return False
+        if payload.get("user_id") not in ("0", str(self._get_my_id())):
+            return False
+        expires = int(payload.get("expires_at", 0) or 0)
+        if expires and int(time.time()) >= expires:
+            return False
+        return True
+
+    def _verify_license_key(self, license_key):
+        """Verify NULL payload signatures locally using the embedded public key."""
+        try:
+            parts = str(license_key).strip().split("-")
+            if len(parts) != 3 or parts[0] != "NULL":
+                return None
+            payload_bytes = base64.urlsafe_b64decode(parts[1] + "=" * ((4 - len(parts[1]) % 4) % 4))
+            sig_bytes = base64.urlsafe_b64decode(parts[2] + "=" * ((4 - len(parts[2]) % 4) % 4))
+            pem = ("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtIo4OOFfK1coxOpnOah0"
+                   "n7bU+Qj4FZcjnjSpLP+fhOzE1+CJoac4Z2g85AMa6njwN+/YkDlZ1LqH64iIqRn7"
+                   "59HbZZiKrL/NjDvlnPyD1j9TCbdqA8S8wjVY3HUYZ9KRUc+IT8Wi7YDP6LS37V6L"
+                   "mHwGl//qXddYivm7/aACLPFc4jTm8YRomkMfnJ1czpMJ64X7kBDnbDYfvS+mWX7l"
+                   "jk6qOkVCWLlzSRwP0RtD4NqPMuDMBxRa+EAf9aXnUKAAU9sYBfHzM2NySuJOJG4t"
+                   "lNNaqXop7jCJlJTkKwNL21bAqOeW8OcRKKKMNwXQbMhtAg6Ccj9YbxszH0pfAGEf"
+                   "NQIDAQAB")
+            Base64 = jclass("android.util.Base64")
+            X509EncodedKeySpec = jclass("java.security.spec.X509EncodedKeySpec")
+            KeyFactory = jclass("java.security.KeyFactory")
+            Signature = jclass("java.security.Signature")
+            key_der = Base64.decode(pem, Base64.DEFAULT)
+            pub = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(key_der))
+            verifier = Signature.getInstance("SHA256withRSA")
+            verifier.initVerify(pub)
+            verifier.update(payload_bytes)
+            if not bool(verifier.verify(sig_bytes)):
+                return None
+            data = json.loads(payload_bytes.decode("utf-8"))
+            if not isinstance(data, dict) or not data.get("key_id"):
+                return None
+            if not str(data.get("user_id", "")).isdigit():
+                return None
+            return data
+        except Exception:
+            return None
+
+    def _admin_shared_pref(self):
+        try:
+            ApplicationLoader=jclass("org.telegram.messenger.ApplicationLoader")
+            return ApplicationLoader.applicationContext.getSharedPreferences("nullcore_admin_shared", 0)
+        except Exception:
+            return None
+
+    def _admin_shared_value(self, key, fallback=""):
+        try:
+            prefs=self._admin_shared_pref()
+            if prefs is not None:
+                return str(prefs.getString(key, fallback) or fallback)
+        except Exception: pass
+        return str(fallback or "")
+
+    def _worker_url(self):
+        default = "https://nullcore-api.nstepanshapovalov2010.workers.dev"
+        shared = self._admin_shared_value("worker_url", "").strip()
+        local = str(self.get_setting("nc_worker_url", default) or default).strip()
+        return str(shared or local or default).rstrip("/")
+
+    def _sync_worker_async(self, launch=False, module=None):
+        endpoint = self._worker_url()
+        if not endpoint.startswith("https://"):
+            return
+        payload = {
+            "user_id": str(self._get_my_id()),
+            "launch": bool(launch),
+            "module": str(module or ""),
+            "tier": "PRO" if self._is_pro_activated() else "LITE",
+            "expires_at": int(self.get_setting("nc_trial_expires_at", 0) or 0),
+            "active_key": str(self.get_setting("nc_license_key", "") or "")[:128],
+        }
+        def worker():
+            try:
+                body = json.dumps(payload).encode("utf-8")
+                req = urllib.request.Request(endpoint + "/sync", data=body,
+                    headers={"Content-Type": "application/json", "User-Agent": "NullCore-Hub/4"}, method="POST")
+                with urllib.request.urlopen(req, timeout=12) as response:
+                    data = json.loads(response.read().decode("utf-8") or "{}")
+                announcement = str(data.get("announcement", "") or "")[:500]
+                promo = data.get("promo")
+                if announcement != str(self.get_setting("nc_global_announcement", "") or ""):
+                    self.set_setting("nc_global_announcement", announcement)
+                    if announcement:
+                        self._toast("📣 " + announcement)
+                if isinstance(promo, dict):
+                    self.set_setting("nc_promo_json", json.dumps(promo))
+                    expires_ms = int(promo.get("expires_at", 0) or 0)
+                    if promo.get("kind") == "trial":
+                        trial_exp = int(promo.get("trial_expires_at", 0) or 0)
+                        if trial_exp > int(time.time()):
+                            self.set_setting("nc_trial_expires_at", trial_exp)
+                            self._toast("🎁 Подарочный PRO-триал активирован")
+                    elif promo.get("kind") == "discount" and expires_ms > int(time.time()*1000):
+                        self._toast("🏷 Ваша персональная скидка " + str(int(promo.get("percent", 0))) + "% доступна")
+                revoked = data.get("revoked_keys", [])
+                key_text = str(self.get_setting("nc_license_key", "") or "").strip()
+                local = self._verify_license_key(key_text) if key_text else None
+                if local and local.get("key_id") in revoked:
+                    self.set_setting("nc_license_key", "")
+                    self.set_setting("nc_license_tier", "lite")
+                    self._toast("🔒 Лицензия отозвана", error=True)
+            except Exception:
+                pass
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _open_admin_settings(self):
+        def get_url(url):
+            clean = str(url or "").strip().rstrip("/")
+            if clean and not clean.startswith("https://"):
+                self._toast("Разрешён только HTTPS URL", error=True); return
+            if clean:
+                self.set_setting("nc_worker_url", clean)
+                prefs=self._admin_shared_pref()
+                if prefs is not None: prefs.edit().putString("worker_url", clean).apply()
+            self._admin_prompt("ADMIN_TOKEN", "Worker admin token", lambda token:self._save_admin_token(token))
+        self._admin_prompt("Worker URL", "https://...workers.dev", get_url, self._worker_url())
+
+    def _save_admin_token(self, token):
+        value=str(token or "").strip()
+        self.set_setting("nc_admin_token",value)
+        try:
+            prefs=self._admin_shared_pref()
+            if prefs is not None:prefs.edit().putString("admin_token",value).apply()
+            else:self._toast("Общие настройки недоступны; откройте админ-плагин и задайте токен там",error=True)
+        except Exception:self._toast("Не удалось синхронизировать токен",error=True)
+
+    def _admin_api_request(self, method, path, payload=None, callback=None):
+        shared_url = self._admin_shared_value("worker_url", "").strip()
+        local_url = str(self.get_setting("nc_worker_url", "") or "").strip()
+        url = (shared_url or local_url or self._worker_url()).rstrip("/") + path
+        shared_token = self._admin_shared_value("admin_token", "").strip()
+        local_token = str(self.get_setting("nc_admin_token", "") or "").strip()
+        token = shared_token or local_token
+        if not shared_token and local_token:
+            try:
+                prefs = self._admin_shared_pref()
+                if prefs is not None: prefs.edit().putString("admin_token", local_token).apply()
+            except Exception: pass
+        def task():
+            result = None
+            try:
+                headers = {"Content-Type": "application/json", "X-User-Id": str(self._get_my_id())}
+                if token:
+                    headers["Authorization"] = "Bearer " + token
+                data = json.dumps(payload or {}).encode("utf-8") if payload is not None else None
+                req = urllib.request.Request(url, data=data, headers=headers, method=method)
+                with urllib.request.urlopen(req, timeout=15) as response:
+                    result = json.loads(response.read().decode("utf-8") or "{}")
+            except urllib.error.HTTPError as exc:
+                try:
+                    raw=exc.read().decode("utf-8", "replace")
+                    detail=json.loads(raw) if raw else {}
+                    err=detail.get("error", {})
+                    if isinstance(err,dict):
+                        result={"error":"%s: %s (request %s)"%(err.get("code","Worker error"),err.get("message","request failed"),err.get("request_id","n/a"))}
+                    else: result={"error":str(err or ("HTTP %s"%exc.code))}
+                except Exception: result={"error":"Worker HTTP %s"%exc.code}
+            except Exception as exc:
+                result = {"error": str(exc)}
+            def finish():
+                if result and result.get("error"):
+                    self._toast("Admin: " + str(result["error"]), error=True)
+                elif callback:
+                    callback(result or {})
+            try:
+                client_utils.run_on_ui_thread(finish)
+            except Exception:
+                finish()
+        threading.Thread(target=task, daemon=True).start()
+
+    def _admin_prompt(self, title, hint, callback, initial=""):
+        def show():
+            try:
+                act, _frag = self._get_active_activity()
+                if act is None: return
+                Builder = jclass("org.telegram.ui.ActionBar.AlertDialog$Builder")
+                Button = jclass("org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener")
+                EditText = jclass("android.widget.EditText")
+                field = EditText(act)
+                field.setSingleLine(True); field.setHint(hint); field.setText(initial)
+                class Submit(dynamic_proxy(Button)):
+                    def onClick(self_cb, dialog, which): callback(str(field.getText()).strip())
+                Builder(act).setTitle(title).setView(field).setPositiveButton("Продолжить", Submit()).setNegativeButton("Отмена", None).show()
+            except Exception as exc:
+                self._toast("Admin UI: " + str(exc), error=True)
+        client_utils.run_on_ui_thread(show)
+
+    def _open_admin_panel(self, _view=None):
+        if int(self._get_my_id()) != 8180485366:
+            self._toast("Доступ запрещён", error=True); return
+        def show():
+            try:
+                act, _frag = self._get_active_activity()
+                if act is None: return
+                Frame=jclass("android.widget.FrameLayout"); Linear=jclass("android.widget.LinearLayout"); Scroll=jclass("android.widget.ScrollView"); TV=jclass("android.widget.TextView"); Shape=jclass("android.graphics.drawable.GradientDrawable"); Gravity=jclass("android.view.Gravity"); Click=jclass("android.view.View$OnClickListener")
+                root=act.getWindow().getDecorView(); dm=act.getResources().getDisplayMetrics(); density=float(dm.density); dp=lambda n:int(float(n)*density+0.5)
+                overlay=Frame(act); overlay.setBackgroundColor(_safe_color("#99040508")); overlay.setClickable(True)
+                panel=Linear(act); panel.setOrientation(Linear.VERTICAL); panel.setPadding(dp(18),dp(16),dp(18),dp(16)); panel.setBackgroundColor(_safe_color("#121218"))
+                bg=Shape(); bg.setShape(Shape.RECTANGLE); bg.setColor(_safe_color("#F0121218")); bg.setCornerRadius(float(dp(22))); bg.setStroke(dp(1),_safe_color("#262630")); panel.setBackground(bg)
+                try: panel.setElevation(float(dp(22))); panel.setOutlineSpotShadowColor(_safe_color("#7700D8FF"))
+                except Exception: pass
+                panel_lp=Frame.LayoutParams(min(int(dm.widthPixels*.91),dp(430)),min(int(dm.heightPixels*.82),dp(650))); panel_lp.gravity=Gravity.CENTER; panel.setLayoutParams(panel_lp); overlay.addView(panel)
+                header=Linear(act); header.setOrientation(Linear.HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL); header.setPadding(0,0,0,dp(8))
+                title=TV(act); title.setText("◈  Admin Panel"); title.setTextColor(_safe_color("#FFFFFF")); title.setTextSize(20); title.setTypeface(None,1); title.setLayoutParams(Linear.LayoutParams(0,-2,1.0)); header.addView(title)
+                close=TV(act); close.setText("✕"); close.setContentDescription("ЗАКРЫТЬ"); close.setTextColor(_safe_color("#00D8FF")); close.setTextSize(18); close.setGravity(Gravity.CENTER); close.setPadding(dp(12),dp(6),dp(4),dp(6)); header.addView(close,Linear.LayoutParams(-2,-2)); panel.addView(header)
+                subtitle=TV(act); subtitle.setText("NullCore control center  ·  OWNER"); subtitle.setTextColor(_safe_color("#8E8E98")); subtitle.setTextSize(11); panel.addView(subtitle)
+                stats=TV(act); stats.setText("ПОЛУЧЕНИЕ СТАТИСТИКИ…"); stats.setTextColor(_safe_color("#00D8FF")); stats.setTextSize(13); stats.setPadding(dp(12),dp(13),dp(12),dp(13)); stats_bg=Shape(); stats_bg.setShape(Shape.RECTANGLE); stats_bg.setColor(_safe_color("#17171F")); stats_bg.setStroke(dp(1),_safe_color("#262630")); stats_bg.setCornerRadius(float(dp(15))); stats.setBackground(stats_bg); slp=Linear.LayoutParams(-1,-2); slp.topMargin=dp(14); panel.addView(stats,slp)
+                scroll=Scroll(act); scroll.setVerticalScrollBarEnabled(False); scroll.setLayoutParams(Linear.LayoutParams(-1,0,1.0)); panel.addView(scroll); rows=Linear(act); rows.setOrientation(Linear.VERTICAL); scroll.addView(rows)
+                def card(icon,label,detail,callback):
+                    row=Linear(act); row.setOrientation(Linear.VERTICAL); row.setPadding(dp(14),dp(12),dp(14),dp(12)); row.setBackgroundColor(_safe_color("#121218")); rb=Shape(); rb.setShape(Shape.RECTANGLE); rb.setColor(_safe_color("#17171F")); rb.setCornerRadius(float(dp(15))); rb.setStroke(dp(1),_safe_color("#262630")); row.setBackground(rb); row.setClickable(True); lp=Linear.LayoutParams(-1,-2); lp.topMargin=dp(8); rows.addView(row,lp)
+                    head=TV(act); head.setText(icon+"  "+label); head.setTextColor(_safe_color("#FFFFFF")); head.setTextSize(14); head.setTypeface(None,1); row.addView(head)
+                    desc=TV(act); desc.setText(detail); desc.setTextColor(_safe_color("#8E8E98")); desc.setTextSize(11); desc.setPadding(0,dp(4),0,0); row.addView(desc)
+                    class C(dynamic_proxy(Click)):
+                        def onClick(self_cb,v): callback()
+                    row.setOnClickListener(C())
+                    return row
+                key_card = card("⌘","Ключи","Генерация PRO и список активных ключей",lambda:self._admin_prompt("Telegram ID лицензии","0 = универсальный",lambda uid:self._admin_choose_key_days(uid, key_result, key_copy)))
+                key_result = TV(act); key_result.setTextColor(_safe_color("#FFFFFF")); key_result.setTextSize(14); key_result.setTextIsSelectable(True); key_result.setPadding(dp(10),dp(10),dp(10),dp(10)); key_result.setVisibility(8); key_card.addView(key_result)
+                key_copy = TV(act); key_copy.setText("Скопировать"); key_copy.setTextColor(_safe_color("#38BDF8")); key_copy.setGravity(Gravity.CENTER); key_copy.setPadding(dp(10),dp(7),dp(10),dp(7)); key_copy.setVisibility(8); key_card.addView(key_copy)
+                class CopyGenerated(dynamic_proxy(Click)):
+                    def onClick(self_cb, view): self._copy_admin_key(str(key_copy.getTag() or ""))
+                key_copy.setOnClickListener(CopyGenerated())
+                key_list = TV(act); key_list.setText("Активные ключи"); key_list.setTextColor(_safe_color("#38BDF8")); key_list.setGravity(Gravity.CENTER); key_list.setPadding(dp(10),dp(7),dp(10),dp(7)); key_card.addView(key_list)
+                class ShowKeys(dynamic_proxy(Click)):
+                    def onClick(self_cb, view): self._show_active_keys()
+                key_list.setOnClickListener(ShowKeys())
+                card("◷","Статистика","Пользователи и активность модулей",lambda:self._admin_api_request("GET","/admin/stats",callback=lambda r:(stats.setText("ПОЛЬЗОВАТЕЛИ  %s     ЗАПУСКИ  %s"%(len(r.get("users",{})),r.get("meta",{}).get("total_launches",0))),self._toast("Статистика обновлена"))))
+                card("◇","Скидки и триалы","15% · 30% · 50% · PRO 1д / 3д",lambda:self._admin_prompt("ID пользователя для промо","Telegram ID",lambda uid:self._admin_choose_promo(uid)))
+                card("▤","Глобальный баннер","Опубликовать или очистить объявление",lambda:self._admin_prompt("Глобальное объявление","Текст; пусто = очистить",lambda text:self._admin_api_request("POST","/admin/action",{"action":"announcement","text":text},lambda _r:self._toast("Объявление обновлено"))))
+                card("⚙","Worker и доступ","URL и ADMIN_TOKEN хранятся локально",self._open_admin_settings)
+                class Close(dynamic_proxy(Click)):
+                    def onClick(self_cb,v):
+                        try: root.removeView(overlay)
+                        except Exception: pass
+                close.setOnClickListener(Close()); panel.setPadding(dp(18),dp(16),dp(18),dp(22))
+                root.addView(overlay); overlay.bringToFront(); panel.bringToFront()
+                try: panel.setElevation(float(dp(48))); panel.setTranslationZ(float(dp(48))); overlay.setElevation(float(dp(47))); overlay.setTranslationZ(float(dp(47)))
+                except Exception: pass
+                self._admin_api_request("GET","/admin/stats",callback=lambda r:stats.setText("ПОЛЬЗОВАТЕЛИ  %s     ЗАПУСКИ  %s"%(len(r.get("users",{})),r.get("meta",{}).get("total_launches",0))))
+            except Exception as exc: self._toast("Не удалось открыть админ-панель: "+str(exc),error=True)
+        client_utils.run_on_ui_thread(show)
+
+    def _copy_admin_key(self, key):
+        value = str(key or "").strip()
+        if not value:
+            self._toast("Ключ пустой", error=True)
+            return False
+        try:
+            ctx = jclass("org.telegram.messenger.ApplicationLoader").applicationContext
+            ClipData = jclass("android.content.ClipData")
+            ClipboardManager = jclass("android.content.ClipboardManager")
+            try:
+                clipboard = ctx.getSystemService(ClipboardManager)
+            except Exception:
+                clipboard = ctx.getSystemService("clipboard")
+            if clipboard is None:
+                raise RuntimeError("ClipboardManager недоступен")
+            clipboard.setPrimaryClip(ClipData.newPlainText("NullCore license", value))
+            self._toast("Ключ скопирован: " + value)
+            return True
+        except Exception as exc:
+            self._toast("Не удалось скопировать ключ: " + str(exc), error=True)
+            return False
+
+    def _show_active_keys(self, _view=None):
+        def load():
+            def render(result):
+                try:
+                    act, _frag = self._get_active_activity()
+                    if act is None:
+                        return
+                    Frame = jclass("android.widget.FrameLayout")
+                    Linear = jclass("android.widget.LinearLayout")
+                    Scroll = jclass("android.widget.ScrollView")
+                    TV = jclass("android.widget.TextView")
+                    Shape = jclass("android.graphics.drawable.GradientDrawable")
+                    Gravity = jclass("android.view.Gravity")
+                    Click = jclass("android.view.View$OnClickListener")
+                    Builder = jclass("org.telegram.ui.ActionBar.AlertDialog$Builder")
+                    density = float(act.getResources().getDisplayMetrics().density)
+                    dp = lambda n: int(float(n) * density + 0.5)
+                    revoked = set(str(x) for x in (result.get("revoked_keys", []) or []))
+                    history = result.get("keys_history", []) or []
+                    users = result.get("users", {}) or {}
+                    if not isinstance(history, list):
+                        history = []
+                    if not history:
+                        Builder(act).setTitle("Активные ключи").setMessage("Ключей пока нет").setPositiveButton("Закрыть", None).show()
+                        return
+                    scroll = Scroll(act)
+                    scroll.setVerticalScrollBarEnabled(False)
+                    rows = Linear(act)
+                    rows.setOrientation(Linear.VERTICAL)
+                    rows.setPadding(dp(2), dp(2), dp(2), dp(4))
+                    scroll.addView(rows)
+                    dialog = Builder(act).setTitle("Активные ключи").setView(scroll).setPositiveButton("Закрыть", None).create()
+                    for item in reversed(history):
+                        if not isinstance(item, dict):
+                            continue
+                        key = str(item.get("key", "") or "")
+                        if not key:
+                            continue
+                        key_id = str(item.get("key_id", "") or "")
+                        user_id = str(item.get("user_id", "0") or "0")
+                        created = int(item.get("created_at", 0) or 0)
+                        expires = int(item.get("expires_at", 0) or 0)
+                        if not expires:
+                            duration = "Lifetime"
+                        else:
+                            issued_seconds = created / 1000.0 if created > 100000000000 else float(created)
+                            days_total = max(0, int(round((float(expires) - issued_seconds) / 86400.0)))
+                            duration = {1: "1д", 7: "7д", 30: "30д", 90: "90д"}.get(days_total, str(days_total) + "д")
+                        activated_by = ""
+                        for uid, user in users.items() if isinstance(users, dict) else []:
+                            if isinstance(user, dict) and str(user.get("active_key", "") or "") == key:
+                                activated_by = str(uid)
+                                break
+                        if key_id in revoked:
+                            status = "Отозван"
+                        elif activated_by:
+                            status = "Активирован ID " + activated_by
+                        elif user_id != "0":
+                            status = "Назначен ID " + user_id
+                        else:
+                            status = "Свободен"
+                        row = Linear(act)
+                        row.setOrientation(Linear.VERTICAL)
+                        row.setPadding(dp(10), dp(9), dp(10), dp(9))
+                        row_bg = Shape(); row_bg.setShape(Shape.RECTANGLE); row_bg.setColor(_safe_color("#0E0E13")); row_bg.setStroke(dp(1), _safe_color("#262630")); row_bg.setCornerRadius(float(dp(12))); row.setBackground(row_bg)
+                        row_lp = Linear.LayoutParams(-1, -2); row_lp.bottomMargin = dp(8); rows.addView(row, row_lp)
+                        key_tv = TV(act); key_tv.setText(key); key_tv.setTextColor(_safe_color("#FFFFFF")); key_tv.setTextSize(12.0); key_tv.setTextIsSelectable(True); row.addView(key_tv)
+                        info = TV(act); info.setText(duration + "  ·  " + status); info.setTextColor(_safe_color("#8E8E98")); info.setTextSize(11.0); info.setPadding(0, dp(4), 0, dp(6)); row.addView(info)
+                        actions = Linear(act); actions.setOrientation(Linear.HORIZONTAL); actions.setGravity(Gravity.RIGHT)
+                        copy = TV(act); copy.setText("Скопировать"); copy.setTextColor(_safe_color("#38BDF8")); copy.setGravity(Gravity.CENTER); copy.setPadding(dp(10), dp(5), dp(10), dp(5))
+                        revoke = TV(act); revoke.setText("Отозвать"); revoke.setTextColor(_safe_color("#8E8E98")); revoke.setGravity(Gravity.CENTER); revoke.setPadding(dp(10), dp(5), dp(2), dp(5))
+                        actions.addView(copy, Linear.LayoutParams(-2, -2)); actions.addView(revoke, Linear.LayoutParams(-2, -2)); row.addView(actions)
+                        class Copy(dynamic_proxy(Click)):
+                            def onClick(self_cb, view, _key=key):
+                                self._copy_admin_key(_key)
+                        copy.setOnClickListener(Copy())
+                        class Revoke(dynamic_proxy(Click)):
+                            def onClick(self_cb, view, _key_id=key_id, _info=info, _revoke=revoke):
+                                if not _key_id:
+                                    self._toast("У ключа отсутствует идентификатор", error=True)
+                                    return
+                                self._admin_api_request("POST", "/admin/action", {"action": "revoke", "key_id": _key_id}, lambda _r: (_info.setText("Отозван"), _revoke.setVisibility(8), self._toast("Ключ отозван")))
+                        revoke.setOnClickListener(Revoke())
+                    dialog.show()
+                except Exception as exc:
+                    self._toast("Не удалось загрузить список ключей: " + str(exc), error=True)
+            self._admin_api_request("GET", "/admin/stats", callback=render)
+        client_utils.run_on_ui_thread(load)
+
+    def _admin_choose_key_days(self, user_id, result_view=None, copy_view=None):
+        try:
+            int(user_id or "0")
+        except Exception:
+            self._toast("Неверный Telegram ID", error=True); return
+        def show():
+            act, _frag = self._get_active_activity()
+            if act is None: return
+            Builder=jclass("org.telegram.ui.ActionBar.AlertDialog$Builder"); Click=jclass("android.content.DialogInterface$OnClickListener")
+            class Pick(dynamic_proxy(Click)):
+                def onClick(self_cb,dialog,which):
+                    days=[1,7,30,0][int(which)]
+                    def _generated(r):
+                        key=str(r.get("key", ""))
+                        if not key:
+                            self._toast("Worker не вернул ключ", error=True)
+                            return
+                        if result_view is not None:
+                            result_view.setText("НОВЫЙ КЛЮЧ\n" + key)
+                            result_view.setVisibility(0)
+                        if copy_view is not None:
+                            copy_view.setTag(key)
+                            copy_view.setVisibility(0)
+                        self._copy_admin_key(key)
+                    self._admin_api_request("POST","/admin/generate_key",{"user_id":user_id or "0","days":days},_generated)
+            Builder(act).setTitle("Срок ключа").setItems(["1 день","7 дней","30 дней","Lifetime"],Pick()).show()
+        client_utils.run_on_ui_thread(show)
+
+    def _admin_choose_promo(self, user_id):
+        if not str(user_id).isdigit(): self._toast("Неверный Telegram ID",error=True); return
+        def show():
+            act,_frag=self._get_active_activity()
+            if act is None:return
+            Builder=jclass("org.telegram.ui.ActionBar.AlertDialog$Builder"); Click=jclass("android.content.DialogInterface$OnClickListener")
+            class Pick(dynamic_proxy(Click)):
+                def onClick(self_cb,dialog,which):
+                    ix=int(which)
+                    if ix<3:
+                        self._admin_api_request("POST","/admin/action",{"action":"promo","kind":"discount","target_id":user_id,"percent":[15,30,50][ix]},lambda _r:self._toast("Скидка выдана"))
+                    else:
+                        hours=24 if ix==3 else 72
+                        self._admin_api_request("POST","/admin/action",{"action":"promo","kind":"trial","target_id":user_id,"hours":hours},lambda _r:self._toast("PRO-триал выдан"))
+            Builder(act).setTitle("Скидка / триал").setItems(["Скидка 15%","Скидка 30%","Скидка 50%","Триал 24ч","Триал 3д"],Pick()).show()
+        client_utils.run_on_ui_thread(show)
+
+    def _show_cloud_notice(self):
+        text = str(self.get_setting("nc_global_announcement", "") or "").strip()
+        if not text:
+            self._toast("Объявлений пока нет")
+            return
+        self._toast("📣 " + text)
+
+    def _promo_discount_label(self):
+        try:
+            promo = json.loads(str(self.get_setting("nc_promo_json", "") or "{}"))
+            if promo.get("kind") == "discount" and int(promo.get("expires_at", 0) or 0) > int(time.time()*1000):
+                return "У меня персональная скидка " + str(int(promo.get("percent", 0))) + "%"
+        except Exception:
+            pass
+        return ""
+
+    def _prompt_worker_url(self, _view=None):
+        def _show():
+            try:
+                AlertBuilder = jclass("org.telegram.ui.ActionBar.AlertDialog$Builder")
+                EditText = jclass("android.widget.EditText")
+                OnClick = jclass("org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener")
+                act, _frag = self._get_active_activity()
+                if act is None:
+                    return
+                field = EditText(act)
+                field.setSingleLine(True)
+                field.setHint("https://your-worker.workers.dev")
+                field.setText(self._worker_url())
+                builder = AlertBuilder(act).setTitle("Worker URL").setView(field)
+                class _SaveUrl(dynamic_proxy(OnClick)):
+                    def onClick(self_cb, dialog, which):
+                        url = str(field.getText()).strip().rstrip("/")
+                        if url and not url.startswith("https://"):
+                            self._toast("Используйте HTTPS URL", error=True)
+                            return
+                        self.set_setting("nc_worker_url", url)
+                        self._toast("Worker URL сохранён" if url else "Облачная синхронизация отключена")
+                builder.setPositiveButton("Сохранить", _SaveUrl())
+                builder.setNegativeButton("Отмена", None)
+                builder.show()
+            except Exception as exc:
+                self._toast("Не удалось открыть настройку Worker: " + str(exc), error=True)
+        client_utils.run_on_ui_thread(_show)
+
+    def _open_purchase_chat(self, discount_text=""):
+        try:
+            user_id = int(self._get_my_id())
+            text = f"Привет! Хочу купить PRO-ключ для nullcore (Мой ID: {user_id})"
+            if discount_text:
+                text += f". {discount_text}"
+            Uri = jclass("android.net.Uri")
+            Intent = jclass("android.content.Intent")
+            intent = Intent("android.intent.action.VIEW", Uri.parse("tg://resolve?domain=stepanetwork&text=" + Uri.encode(text)))
+            act, _frag = self._get_active_activity()
+            if act is not None:
+                act.startActivity(intent)
+                return True
+        except Exception:
+            pass
+        self._toast("Не удалось открыть Telegram. Напишите @stepanetwork", error=True)
+        return False
+
+    def _activate_license_remote(self, key, key_id, on_success):
+        value = str(key or "").strip()
+        endpoint = self._worker_url().rstrip("/")
+        if not endpoint.startswith("https://"):
+            self._toast("WORKER_URL должен использовать HTTPS", error=True)
+            return
+        def task():
+            error = None
+            response_data = {}
+            try:
+                body = json.dumps({"user_id": str(self._get_my_id()), "launch": False, "module": "", "tier": "PRO", "active_key": value}).encode("utf-8")
+                req = urllib.request.Request(endpoint + "/sync", data=body, headers={"Content-Type": "application/json", "User-Agent": "NullCore-Hub/4"}, method="POST")
+                with urllib.request.urlopen(req, timeout=15) as response:
+                    raw = response.read().decode("utf-8") or "{}"
+                    response_data = json.loads(raw)
+                if str(key_id or "") in [str(item) for item in (response_data.get("revoked_keys", []) or [])]:
+                    error = "Ключ отозван"
+            except urllib.error.HTTPError as exc:
+                try:
+                    raw = exc.read().decode("utf-8", "replace")
+                    detail = json.loads(raw) if raw else {}
+                    err = detail.get("error", {})
+                    error = str(err.get("message", err) if isinstance(err, dict) else err) or ("Worker HTTP " + str(exc.code))
+                except Exception:
+                    error = "Worker HTTP " + str(exc.code)
+            except Exception as exc:
+                error = str(exc)
+            def finish():
+                if error:
+                    self._toast("Активация: " + error, error=True)
+                else:
+                    on_success()
+            try:
+                client_utils.run_on_ui_thread(finish)
+            except Exception:
+                finish()
+        threading.Thread(target=task, daemon=True).start()
+

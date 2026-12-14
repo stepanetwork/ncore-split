@@ -1,0 +1,339 @@
+# Loaded into the shared namespace by nullcore-hub.plugin.
+import os
+import sys
+import time
+import math
+import random
+import zlib
+import json
+import base64
+import hashlib
+import builtins
+import threading
+import urllib.request
+import urllib.error
+import client_utils
+from java import jclass, dynamic_proxy
+from base_plugin import BasePlugin
+from ui.bulletin import BulletinHelper
+
+def _safe_color(value, default_int=0xFF000000):
+    """Parse an Android color without allowing malformed input to crash the UI."""
+    try:
+        text = str(value or "").strip()
+        if not text:
+            return int(default_int)
+        return int(jclass("android.graphics.Color").parseColor(text))
+    except Exception:
+        return int(default_int)
+
+
+class CoreTheme:
+    def _remove_gesture_zone(self):
+        def _rem():
+            try:
+                if self.gesture_zone is not None:
+                    parent = self.gesture_zone.getParent()
+                    if parent is not None:
+                        parent.removeView(self.gesture_zone)
+                    self.gesture_zone = None
+            except Exception:
+                pass
+        try:
+            client_utils.run_on_ui_thread(_rem)
+        except Exception:
+            pass
+
+    def _get_status_bar_height(self, activity, decor_view, dp_fn):
+        try:
+            insets = decor_view.getRootWindowInsets()
+            if insets is not None and hasattr(insets, "getDisplayCutout"):
+                cutout = insets.getDisplayCutout()
+                if cutout is not None:
+                    safe_top = int(cutout.getSafeInsetTop())
+                    if safe_top > 0:
+                        return safe_top
+        except Exception:
+            pass
+        try:
+            res = activity.getResources()
+            rid = int(res.getIdentifier("status_bar_height", "dimen", "android"))
+            if rid > 0:
+                return int(res.getDimensionPixelSize(rid))
+        except Exception:
+            pass
+        return dp_fn(32)
+
+    def _is_gesture_screen_allowed(self, frag):
+        if frag is None:
+            return False
+        cls_name = str(frag.getClass().getName()).lower()
+        if "chatactivity" in cls_name:
+            return True
+        return self._is_on_home_screen(frag)
+
+    def _sync_gesture_zone(self):
+        now = time.time()
+        if now - self.last_gesture_check < 0.30:
+            return
+        self.last_gesture_check = now
+
+        act, frag = self._get_active_activity()
+        if act is None or frag is None:
+            return
+
+        allowed = self._is_gesture_screen_allowed(frag) and (not self.onboarding_showing) and (not self.hub_menu_open)
+
+        def _ui_sync():
+            try:
+                View = jclass("android.view.View")
+                FrameLayout = jclass("android.widget.FrameLayout")
+                Gravity = jclass("android.view.Gravity")
+                Color = jclass("android.graphics.Color")
+                MotionEvent = jclass("android.view.MotionEvent")
+                SystemClock = jclass("android.os.SystemClock")
+                OnTouchListener = jclass("android.view.View$OnTouchListener")
+
+                decor_view = act.getWindow().getDecorView()
+
+                if not allowed:
+                    if self.gesture_zone is not None:
+                        self.gesture_zone.setVisibility(View.GONE)
+                    return
+
+                if self.gesture_zone is not None and self.gesture_zone.getParent() is not None:
+                    if self.gesture_zone.getVisibility() != View.VISIBLE:
+                        self.gesture_zone.setVisibility(View.VISIBLE)
+                        self.gesture_zone.bringToFront()
+                    return
+
+                dm = act.getResources().getDisplayMetrics()
+                sw = int(dm.widthPixels)
+                density = float(dm.density)
+
+                def dp(val):
+                    return int(val * density)
+
+                sb_h = self._get_status_bar_height(act, decor_view, dp)
+
+                zone_w = max(dp(140), sw - dp(116))
+                zone_h = dp(56)
+
+                zone = View(act)
+                zone.setBackgroundColor(Color.TRANSPARENT)
+                zone.setClickable(True)
+
+                lp = FrameLayout.LayoutParams(zone_w, zone_h)
+                lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL
+                lp.topMargin = sb_h
+                zone.setLayoutParams(lp)
+
+                try:
+                    zone.setElevation(float(dp(26)))
+                    zone.setTranslationZ(float(dp(26)))
+                except Exception:
+                    pass
+
+                g_state = {"sx": 0.0, "sy": 0.0, "st": 0.0, "fired": False}
+
+                class _SwipeUpTouchListener(dynamic_proxy(OnTouchListener)):
+                    def onTouch(self_cb, v, ev):
+                        try:
+                            action = int(ev.getActionMasked())
+                            if action == MotionEvent.ACTION_DOWN:
+                                g_state["sx"] = float(ev.getRawX())
+                                g_state["sy"] = float(ev.getRawY())
+                                g_state["st"] = time.time()
+                                g_state["fired"] = False
+                                return True
+
+                            elif action == MotionEvent.ACTION_MOVE:
+                                if g_state["fired"]:
+                                    return True
+                                rx = float(ev.getRawX())
+                                ry = float(ev.getRawY())
+                                dx = abs(rx - g_state["sx"])
+                                dy = g_state["sy"] - ry
+                                if dy >= float(dp(24)) and dx < float(dp(80)):
+                                    g_state["fired"] = True
+                                    try:
+                                        v.performHapticFeedback(0)
+                                    except Exception:
+                                        pass
+                                    if not self.hub_menu_open:
+                                        self._open_bento_hub_menu(act)
+                                return True
+
+                            elif action == MotionEvent.ACTION_UP:
+                                if not g_state["fired"]:
+                                    rx = float(ev.getRawX())
+                                    ry = float(ev.getRawY())
+                                    dx = abs(rx - g_state["sx"])
+                                    dy = abs(ry - g_state["sy"])
+                                    if dx < float(dp(14)) and dy < float(dp(14)) and (time.time() - g_state["st"]) < 0.38:
+                                        try:
+                                            v.setVisibility(View.GONE)
+                                            now_ms = int(SystemClock.uptimeMillis())
+                                            ev_d = MotionEvent.obtain(now_ms, now_ms, MotionEvent.ACTION_DOWN, rx, ry, 0)
+                                            ev_u = MotionEvent.obtain(now_ms, now_ms + 15, MotionEvent.ACTION_UP, rx, ry, 0)
+                                            decor_view.dispatchTouchEvent(ev_d)
+                                            decor_view.dispatchTouchEvent(ev_u)
+                                            ev_d.recycle()
+                                            ev_u.recycle()
+                                        except Exception:
+                                            pass
+                                        finally:
+                                            if not self.hub_menu_open and not self.onboarding_showing:
+                                                v.setVisibility(View.VISIBLE)
+                                return True
+                        except Exception:
+                            pass
+                        return False
+
+                zone.setOnTouchListener(_SwipeUpTouchListener())
+
+                decor_view.addView(zone)
+                zone.bringToFront()
+                self.gesture_zone = zone
+            except Exception as e:
+                if time.time() > self.bar_err_cooldown:
+                    self.bar_err_cooldown = time.time() + 15.0
+                    self._toast(f"⚠️ Жест-зона: {e}", error=True)
+
+        try:
+            client_utils.run_on_ui_thread(_ui_sync)
+        except Exception:
+            pass
+
+    def _create_animated_switch(self, activity, dp_fn, initial_on, on_toggle_fn):
+        FrameLayout = jclass("android.widget.FrameLayout")
+        View = jclass("android.view.View")
+        Gravity = jclass("android.view.Gravity")
+        Color = jclass("android.graphics.Color")
+        GradientDrawable = jclass("android.graphics.drawable.GradientDrawable")
+        OvershootInterpolator = jclass("android.view.animation.OvershootInterpolator")
+        OnClickListener = jclass("android.view.View$OnClickListener")
+
+        track_w = dp_fn(40)
+        track_h = dp_fn(21)
+        thumb_sz = dp_fn(15)
+        pad = dp_fn(3)
+        travel = float(track_w - thumb_sz - pad * 2)
+
+        track = FrameLayout(activity)
+        track.setLayoutParams(FrameLayout.LayoutParams(track_w, track_h))
+        track.setClickable(True)
+
+        track_bg = GradientDrawable()
+        track_bg.setShape(GradientDrawable.RECTANGLE)
+        track_bg.setCornerRadius(float(track_h // 2))
+        track.setBackground(track_bg)
+
+        thumb = View(activity)
+        thumb_lp = FrameLayout.LayoutParams(thumb_sz, thumb_sz)
+        thumb_lp.gravity = Gravity.CENTER_VERTICAL | Gravity.LEFT
+        thumb_lp.leftMargin = pad
+        thumb.setLayoutParams(thumb_lp)
+
+        thumb_bg = GradientDrawable()
+        thumb_bg.setShape(GradientDrawable.OVAL)
+        thumb.setBackground(thumb_bg)
+        track.addView(thumb)
+
+        state = {"on": bool(initial_on)}
+        overshoot = OvershootInterpolator(1.5)
+
+        def _apply_visual(is_on, animate=True):
+            state["on"] = bool(is_on)
+            target_x = travel if is_on else 0.0
+            if is_on:
+                track_bg.setColor(_safe_color("#38BDF8"))
+                track_bg.setStroke(dp_fn(1), _safe_color("#00D8FF"))
+                thumb_bg.setColor(_safe_color("#E0F7FA"))
+            else:
+                track_bg.setColor(_safe_color("#1D1930"))
+                track_bg.setStroke(dp_fn(1), _safe_color("#3D3560"))
+                thumb_bg.setColor(_safe_color("#78909C"))
+            track_bg.invalidateSelf()
+            thumb_bg.invalidateSelf()
+
+            if animate:
+                thumb.animate().translationX(target_x).scaleX(1.10).scaleY(1.10).setDuration(220).setInterpolator(overshoot).start()
+            else:
+                thumb.setTranslationX(target_x)
+
+        _apply_visual(initial_on, animate=False)
+
+        class _SwClick(dynamic_proxy(OnClickListener)):
+            def onClick(self_cb, v):
+                new_val = not state["on"]
+                allowed = on_toggle_fn(new_val)
+                if allowed is not False:
+                    _apply_visual(new_val, animate=True)
+
+        track.setOnClickListener(_SwClick())
+        return track, _apply_visual
+
+    def _to_int_arr(self, py_ints):
+        Array = jclass("java.lang.reflect.Array")
+        Integer = jclass("java.lang.Integer")
+        arr = Array.newInstance(Integer.TYPE, len(py_ints))
+        for idx, val in enumerate(py_ints):
+            Array.setInt(arr, idx, int(val))
+        return arr
+
+    def _toast(self, text, error=False):
+        def _show():
+            try:
+                act, _frag = self._get_active_activity()
+                if act is None:
+                    try: act=jclass("org.telegram.messenger.ApplicationLoader").applicationContext
+                    except Exception: act=None
+                if act is None:
+                    (BulletinHelper.show_error if error else BulletinHelper.show_info)(str(text)); return
+                Frame=jclass("android.widget.FrameLayout"); TV=jclass("android.widget.TextView")
+                Color=jclass("android.graphics.Color"); Shape=jclass("android.graphics.drawable.GradientDrawable")
+                Gravity=jclass("android.view.Gravity"); Runnable=jclass("java.lang.Runnable")
+                root=act.getWindow().getDecorView(); density=float(act.getResources().getDisplayMetrics().density)
+                dp=lambda n:int(float(n)*density+0.5)
+                capsule=TV(act); capsule.setText(("●  nullcore  ·  "+("Ошибка" if error else "Уведомление"))+"\n"+str(text)); capsule.setTextColor(Color.WHITE); capsule.setTextSize(13); capsule.setPadding(dp(15),dp(10),dp(15),dp(10))
+                bg=Shape(); bg.setShape(Shape.RECTANGLE); bg.setColor(_safe_color("#EB0D0D12")); bg.setCornerRadius(float(dp(16))); bg.setStroke(dp(1),_safe_color("#26FFFFFF")); capsule.setBackground(bg)
+                try: capsule.setElevation(float(dp(12))); capsule.setOutlineSpotShadowColor(_safe_color("#7700D8FF")); capsule.setOutlineAmbientShadowColor(_safe_color("#5538BDF8"))
+                except Exception: pass
+                lp=Frame.LayoutParams(-1,-2); lp.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL; lp.leftMargin=dp(18); lp.rightMargin=dp(18); lp.bottomMargin=dp(74); root.addView(capsule,lp)
+                capsule.setAlpha(0.0); capsule.setTranslationY(float(dp(36))); capsule.animate().alpha(1.0).translationY(0.0).setDuration(300).start()
+                class Detach(dynamic_proxy(Runnable)):
+                    def run(self_r):
+                        try: root.removeView(capsule)
+                        except Exception: pass
+                class Remove(dynamic_proxy(Runnable)):
+                    def run(self_r):
+                        try: capsule.animate().alpha(0.0).translationY(float(dp(24))).setDuration(180).withEndAction(Detach()).start()
+                        except Exception:
+                            try: root.removeView(capsule)
+                            except Exception: pass
+                capsule.postDelayed(Remove(),2200)
+            except Exception:
+                try: (BulletinHelper.show_error if error else BulletinHelper.show_info)(str(text))
+                except Exception: pass
+        try: client_utils.run_on_ui_thread(_show)
+        except Exception: _show()
+
+    def _update_clicked_view_text(self, view, new_text):
+        if view is None:
+            return
+        try:
+            if hasattr(view, "setText"):
+                try:
+                    view.setText(str(new_text), False)
+                    return
+                except Exception:
+                    view.setText(str(new_text))
+                    return
+            if hasattr(view, "getTextView"):
+                tv = view.getTextView()
+                if tv is not None and hasattr(tv, "setText"):
+                    tv.setText(str(new_text))
+        except Exception:
+            pass
+
