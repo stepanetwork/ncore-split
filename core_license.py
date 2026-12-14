@@ -48,7 +48,13 @@ class CoreLicense:
         if not key_text:
             return False
         if bool(self.get_setting("nc_server_pro_verified", False)):
-            return str(self.get_setting("nc_license_tier", "") or "").lower() == "pro"
+            if str(self.get_setting("nc_license_tier", "") or "").lower() != "pro":
+                return False
+            try:
+                expires = int(self.get_setting("nc_license_expires_at", 0) or 0)
+                return not expires or int(time.time()) < expires
+            except Exception:
+                return False
         payload = self._verify_license_key(key_text)
         if not payload:
             return False
@@ -529,6 +535,10 @@ class CoreLicense:
             self.set_setting("nc_license_key", value)
             self.set_setting("nc_license_tier", "pro")
             self.set_setting("nc_server_pro_verified", not bool(data.get("legacy_rsa_verified")))
+            try:
+                self.set_setting("nc_license_expires_at", int(data.get("expires_at", 0) or 0))
+            except Exception:
+                self.set_setting("nc_license_expires_at", 0)
             trial_expiry = data.get("nc_trial_expires_at", data.get("trial_expires_at"))
             if trial_expiry is not None:
                 try:
@@ -548,8 +558,13 @@ class CoreLicense:
                 with urllib.request.urlopen(req, timeout=15) as response:
                     response_data = json.loads(response.read().decode("utf-8") or "{}")
                 accepted = bool(response_data.get("ok") or response_data.get("valid"))
-                if not accepted:
-                    error = str(response_data.get("message") or response_data.get("error") or "Worker отклонил ключ")
+                response_user = str(response_data.get("user_id", "") or "")
+                if accepted and response_user and response_user != str(self._get_my_id()):
+                    accepted = False
+                    error = "Worker привязал ключ к другому пользователю"
+                if not accepted and not error:
+                    detail = response_data.get("error") or response_data.get("message") or "Worker отклонил ключ"
+                    error = str(detail.get("message", detail) if isinstance(detail, dict) else detail)
             except urllib.error.HTTPError as exc:
                 try:
                     detail = json.loads(exc.read().decode("utf-8", "replace") or "{}")
