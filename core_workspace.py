@@ -811,7 +811,14 @@ class CoreWorkspace:
             overlay = Frame(act)
             overlay.setClickable(True)
             overlay.setFocusable(True)
-            overlay.setBackgroundColor(Color.argb(248, 9, 9, 13))
+            overlay.setBackgroundColor(_safe_color("#F708080C"))
+            overlay.setClipChildren(False)
+            overlay.setClipToPadding(False)
+            try:
+                overlay.setFrameRate(120.0, 0)
+            except Exception:
+                pass
+            self._add_radial_glow(overlay, act, dp, sw, sh)
             try:
                 overlay.setElevation(float(dp(44)))
                 overlay.setTranslationZ(float(dp(44)))
@@ -819,6 +826,13 @@ class CoreWorkspace:
                 pass
             root.addView(overlay, Frame.LayoutParams(-1, -1))
             overlay.bringToFront()
+            if self.hub_menu_open:
+                close_bento = getattr(self, "_bento_close_action", None)
+                if callable(close_bento):
+                    try:
+                        close_bento()
+                    except Exception:
+                        pass
 
             modules = [
                 ("trololo", "Trololo", "trololo"),
@@ -829,8 +843,48 @@ class CoreWorkspace:
             ]
             windows = {}
             dock_tabs = {}
+            dock_dots = {}
+            dock_labels = {}
+            z_order = []
+            workspace_state_key = "nc_workspace_state_v1"
+            try:
+                saved_workspace = json.loads(str(self.get_setting(workspace_state_key, "{}") or "{}"))
+                if not isinstance(saved_workspace, dict):
+                    saved_workspace = {}
+            except Exception:
+                saved_workspace = {}
+            saved_open_ids = [str(x) for x in saved_workspace.get("open", []) if isinstance(x, str)]
+            saved_z_order = [str(x) for x in saved_workspace.get("z", []) if isinstance(x, str)]
             canvas = Frame(act)
+            canvas.setClipChildren(False)
+            canvas.setClipToPadding(False)
+            try:
+                canvas.setFrameRate(120.0, 0)
+            except Exception:
+                pass
+            grid_layer = Frame(act)
+            grid_layer.setClipChildren(False)
+            grid_layer.setClipToPadding(False)
+            grid_layer.setBackgroundColor(_safe_color("#F708080C"))
+            canvas.addView(grid_layer, Frame.LayoutParams(-1, -1))
+            grid_color = _safe_color("#12121A")
+            grid_step = max(dp(18), dp(24))
+            for grid_x in range(0, sw, grid_step):
+                line = View(act)
+                line.setBackgroundColor(grid_color)
+                line_lp = Frame.LayoutParams(dp(1), -1)
+                line_lp.gravity = Gravity.TOP | Gravity.LEFT
+                line_lp.leftMargin = grid_x
+                grid_layer.addView(line, line_lp)
+            for grid_y in range(0, sh, grid_step):
+                line = View(act)
+                line.setBackgroundColor(grid_color)
+                line_lp = Frame.LayoutParams(-1, dp(1))
+                line_lp.gravity = Gravity.TOP | Gravity.LEFT
+                line_lp.topMargin = grid_y
+                grid_layer.addView(line, line_lp)
             overlay.addView(canvas, Frame.LayoutParams(-1, -1))
+            parallax_controller = self._attach_parallax_controller(act, [grid_layer], dp)
             top = Linear(act)
             top.setOrientation(Linear.HORIZONTAL)
             top.setGravity(Gravity.CENTER_VERTICAL)
@@ -848,6 +902,17 @@ class CoreWorkspace:
             close.setTextColor(_safe_color("#8A8A96"))
             close.setTextSize(18)
             close.setPadding(dp(12), dp(4), dp(4), dp(4))
+            window_count = TV(act)
+            window_count.setText("0 окон")
+            window_count.setTextColor(_safe_color("#8A8A96"))
+            window_count.setTextSize(10)
+            top.addView(window_count)
+            cascade = TV(act)
+            cascade.setText("⊞ Каскад")
+            cascade.setTextColor(_safe_color("#00D2B8"))
+            cascade.setTextSize(11)
+            cascade.setPadding(dp(8), dp(5), dp(8), dp(5))
+            top.addView(cascade)
             top.addView(close)
             top_lp = Frame.LayoutParams(-1, -2, Gravity.TOP)
             top_lp.topMargin = sb_h + dp(10)
@@ -862,10 +927,10 @@ class CoreWorkspace:
             dock_lp = Frame.LayoutParams(-1, -2, Gravity.BOTTOM)
             overlay.addView(dock_scroll, dock_lp)
 
-            max_w = max(dp(220), min(dp(360), sw - dp(28)))
-            max_h = max(dp(220), min(dp(430), sh - dp(150)))
-            min_w, min_h = min(dp(210), max_w), min(dp(160), max_h)
-            max_w = max(min_w, sw - dp(16))
+            max_w = max(dp(160), min(dp(360), sw - dp(16)))
+            usable_h = max(dp(150), sh - sb_h - nav_h - dp(124))
+            max_h = max(dp(150), min(dp(430), usable_h))
+            min_w, min_h = min(dp(215), max_w), min(dp(165), max_h)
 
             def _save_geometry(module_id, window):
                 try:
@@ -874,6 +939,21 @@ class CoreWorkspace:
                     self.set_setting("nc_workspace_%s_y" % module_id, int(lp.topMargin))
                     self.set_setting("nc_workspace_%s_w" % module_id, int(lp.width))
                     self.set_setting("nc_workspace_%s_h" % module_id, int(lp.height))
+                except Exception:
+                    pass
+
+            def _save_workspace_state():
+                try:
+                    state = {"open": list(windows.keys()), "z": [mid for mid in z_order if mid in windows]}
+                    self.set_setting(workspace_state_key, json.dumps(state, separators=(",", ":")))
+                except Exception:
+                    pass
+                try:
+                    window_count.setText(str(len(windows)) + (" окно" if len(windows) == 1 else " окна" if 2 <= len(windows) <= 4 else " окон"))
+                    for tab_id, dot in dock_dots.items():
+                        dot.setVisibility(View.VISIBLE if tab_id in windows else View.INVISIBLE)
+                    for tab_id, label_view in dock_labels.items():
+                        label_view.setTextColor(_safe_color("#00D2B8" if tab_id in windows else "#FFFFFF"))
                 except Exception:
                     pass
 
@@ -886,6 +966,10 @@ class CoreWorkspace:
                         item["view"].setTranslationZ(float(dp(18)))
                     except Exception:
                         pass
+                    if module_id in z_order:
+                        z_order.remove(module_id)
+                    z_order.append(module_id)
+                _save_workspace_state()
                 for tab_id, tab in list(dock_tabs.items()):
                     try:
                         bg = tab.getBackground()
@@ -893,6 +977,45 @@ class CoreWorkspace:
                         bg.invalidateSelf()
                     except Exception:
                         pass
+
+            def _close_window(module_id):
+                item = windows.pop(module_id, None)
+                if item is not None:
+                    try:
+                        _save_geometry(module_id, item["view"])
+                        pulse = item.get("pulse")
+                        if pulse is not None:
+                            pulse.cancel()
+                        canvas.removeView(item["view"])
+                    except Exception:
+                        pass
+                if module_id in z_order:
+                    z_order.remove(module_id)
+                _save_workspace_state()
+                if z_order:
+                    _focus(z_order[-1])
+
+            def _cascade_windows():
+                start_x, start_y = dp(12), sb_h + dp(62)
+                step = dp(26)
+                for index, module_id in enumerate(list(z_order)):
+                    item = windows.get(module_id)
+                    if not item:
+                        continue
+                    view = item["view"]
+                    lp = view.getLayoutParams()
+                    lp.leftMargin = min(max(0, sw - int(lp.width)), start_x + index * step)
+                    lp.topMargin = min(max(sb_h + dp(56), sh - nav_h - dp(68) - int(lp.height)), start_y + index * step)
+                    view.setLayoutParams(lp)
+                    _save_geometry(module_id, view)
+                if z_order:
+                    _focus(z_order[-1])
+
+            class CascadeWindows(dynamic_proxy(Click)):
+                def onClick(self_cb, view):
+                    _cascade_windows()
+            cascade.setOnClickListener(CascadeWindows())
+            self._attach_spring_touch(cascade)
 
             def _open_window(module_id, label, cloud_id):
                 if module_id in windows:
@@ -914,8 +1037,14 @@ class CoreWorkspace:
                 shell_bg.setShape(Shape.RECTANGLE)
                 shell_bg.setColor(_safe_color("#FF111117"))
                 shell_bg.setCornerRadius(float(dp(15)))
-                shell_bg.setStroke(dp(1), _safe_color("#23232F"))
-                shell.setBackground(shell_bg)
+                shell_bg.setStroke(dp(1), _safe_color("#262634"))
+                glass_bg = self._make_glass_background(dp, 15, True)
+                shell.setBackground(glass_bg if glass_bg is not None else shell_bg)
+                shell_glow = self._attach_breathing_stroke(shell, shell.getBackground(), dp, 1900)
+                try:
+                    shell.setFrameRate(120.0, 0)
+                except Exception:
+                    pass
                 shell.setClipToOutline(True)
                 try:
                     shell.setElevation(float(dp(18)))
@@ -953,6 +1082,11 @@ class CoreWorkspace:
                 minimize.setTextColor(_safe_color("#8A8A96"))
                 minimize.setPadding(dp(8), dp(3), dp(8), dp(3))
                 bar.addView(minimize)
+                window_close = TV(act)
+                window_close.setText("✕")
+                window_close.setTextColor(_safe_color("#8A8A96"))
+                window_close.setPadding(dp(8), dp(3), dp(2), dp(3))
+                bar.addView(window_close)
                 body.addView(bar)
 
                 scroll = Scroll(act)
@@ -968,12 +1102,13 @@ class CoreWorkspace:
                 resize.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL)
                 resize.setPadding(0, dp(2), dp(2), 0)
                 body.addView(resize, Linear.LayoutParams(-1, dp(20)))
-                windows[module_id] = {"view": shell, "scroll": scroll, "contents": contents, "minimize": minimize}
+                windows[module_id] = {"view": shell, "scroll": scroll, "contents": contents, "minimize": minimize, "pulse": shell_glow}
                 canvas.addView(shell)
                 shell.setAlpha(0.0)
                 shell.setScaleX(0.84)
                 shell.setScaleY(0.84)
-                shell.animate().alpha(1.0).scaleX(1.0).scaleY(1.0).setDuration(220).start()
+                Overshoot = jclass("android.view.animation.OvershootInterpolator")
+                shell.animate().alpha(1.0).scaleX(1.0).scaleY(1.0).setDuration(300).setInterpolator(Overshoot(0.95)).start()
                 _focus(module_id)
 
                 if mod is None or not hasattr(mod, "get_settings_items"):
@@ -1054,6 +1189,7 @@ class CoreWorkspace:
                                             except Exception as exc:
                                                 self._toast("Настройка: " + str(exc), error=True)
                                     value.setOnClickListener(Toggle())
+                                    self._attach_spring_touch(value)
                                     return value
                                 row.addView(_make_toggle())
                             elif kind == "Selector":
@@ -1084,6 +1220,7 @@ class CoreWorkspace:
                                                     pass
                                         return SelectNext()
                                     selector.setOnClickListener(_make_select_next())
+                                    self._attach_spring_touch(selector)
                                     row.addView(selector)
                             else:
                                 callback = getattr(setting, "on_click", None)
@@ -1140,6 +1277,22 @@ class CoreWorkspace:
                                 shell.setLayoutParams(lp)
                                 return True
                             if action == 1:
+                                lp = shell.getLayoutParams()
+                                edge = dp(8)
+                                max_x = max(0, sw - int(lp.width))
+                                min_y = sb_h + dp(56)
+                                max_y = max(min_y, sh - nav_h - dp(68) - int(lp.height))
+                                if lp.leftMargin <= edge:
+                                    lp.leftMargin = 0
+                                elif max_x - lp.leftMargin <= edge:
+                                    lp.leftMargin = max_x
+                                if lp.topMargin - min_y <= edge:
+                                    lp.topMargin = min_y
+                                elif max_y - lp.topMargin <= edge:
+                                    lp.topMargin = max_y
+                                lp.leftMargin = max(0, min(max_x, int(lp.leftMargin)))
+                                lp.topMargin = max(min_y, min(max_y, int(lp.topMargin)))
+                                shell.setLayoutParams(lp)
                                 _save_geometry(module_id, shell)
                                 return True
                         except Exception:
@@ -1164,9 +1317,29 @@ class CoreWorkspace:
                                 lp = shell.getLayoutParams()
                                 lp.width = max(min_w, min(sw - dp(16), size_state["w"] + dx))
                                 lp.height = max(min_h, min(sh - sb_h - nav_h - dp(124), size_state["h"] + dy))
+                                lp.leftMargin = max(0, min(max(0, sw - int(lp.width)), int(lp.leftMargin)))
+                                min_y = sb_h + dp(56)
+                                max_y = max(min_y, sh - nav_h - dp(68) - int(lp.height))
+                                lp.topMargin = max(min_y, min(max_y, int(lp.topMargin)))
                                 shell.setLayoutParams(lp)
                                 return True
                             if action == 1:
+                                lp = shell.getLayoutParams()
+                                edge = dp(8)
+                                max_x = max(0, sw - int(lp.width))
+                                min_y = sb_h + dp(56)
+                                max_y = max(min_y, sh - nav_h - dp(68) - int(lp.height))
+                                if lp.leftMargin <= edge:
+                                    lp.leftMargin = 0
+                                elif max_x - lp.leftMargin <= edge:
+                                    lp.leftMargin = max_x
+                                if lp.topMargin - min_y <= edge:
+                                    lp.topMargin = min_y
+                                elif max_y - lp.topMargin <= edge:
+                                    lp.topMargin = max_y
+                                lp.leftMargin = max(0, min(max_x, int(lp.leftMargin)))
+                                lp.topMargin = max(min_y, min(max_y, int(lp.topMargin)))
+                                shell.setLayoutParams(lp)
                                 _save_geometry(module_id, shell)
                                 return True
                         except Exception:
@@ -1185,46 +1358,86 @@ class CoreWorkspace:
                             resize.setVisibility(View.VISIBLE)
                             minimize.setText("—")
                 minimize.setOnClickListener(Minimize())
+                class CloseWindow(dynamic_proxy(Click)):
+                    def onClick(self_cb, view):
+                        _close_window(module_id)
+                window_close.setOnClickListener(CloseWindow())
+                self._attach_spring_touch(minimize)
+                self._attach_spring_touch(window_close)
+
+            def _make_open_tab(mid, tab_label, cid):
+                class OpenTab(dynamic_proxy(Click)):
+                    def onClick(self_cb, view):
+                        _open_window(mid, tab_label, cid)
+                return OpenTab()
 
             for module_id, label, cloud_id in modules:
-                tab = TV(act)
-                tab.setText(label)
-                tab.setTextColor(_safe_color("#FFFFFF"))
-                tab.setTextSize(12)
+                tab = Linear(act)
+                tab.setOrientation(Linear.VERTICAL)
                 tab.setGravity(Gravity.CENTER)
-                tab.setPadding(dp(13), dp(8), dp(13), dp(8))
+                tab.setPadding(dp(12), dp(6), dp(12), dp(4))
                 tab_bg = Shape()
                 tab_bg.setShape(Shape.RECTANGLE)
                 tab_bg.setColor(_safe_color("#111117"))
                 tab_bg.setStroke(dp(1), _safe_color("#23232F"))
                 tab_bg.setCornerRadius(float(dp(12)))
                 tab.setBackground(tab_bg)
+                tab_label = TV(act)
+                tab_label.setText(label)
+                tab_label.setTextColor(_safe_color("#FFFFFF"))
+                tab_label.setTextSize(11)
+                tab_label.setGravity(Gravity.CENTER)
+                tab.addView(tab_label)
+                dot = View(act)
+                dot.setBackgroundColor(_safe_color("#00D2B8"))
+                dot_lp = Linear.LayoutParams(dp(5), dp(5))
+                dot_lp.topMargin = dp(3)
+                tab.addView(dot, dot_lp)
+                dot.setVisibility(View.INVISIBLE)
                 tab_lp = Linear.LayoutParams(-2, -2)
                 tab_lp.rightMargin = dp(6)
                 dock.addView(tab, tab_lp)
-                class OpenTab(dynamic_proxy(Click)):
-                    def onClick(self_cb, view):
-                        _open_window(module_id, label, cloud_id)
                 dock_tabs[module_id] = tab
-                tab.setOnClickListener(OpenTab())
+                dock_dots[module_id] = dot
+                dock_labels[module_id] = tab_label
+                tab.setOnClickListener(_make_open_tab(module_id, label, cloud_id))
                 self._attach_spring_touch(tab)
 
             class CloseWorkspace(dynamic_proxy(Click)):
                 def onClick(self_cb, view):
                     for module_id, item in list(windows.items()):
                         _save_geometry(module_id, item["view"])
+                    _save_workspace_state()
+                    self._stop_parallax_controller(parallax_controller)
+                    for window_item in list(windows.values()):
+                        try:
+                            pulse = window_item.get("pulse")
+                            if pulse is not None:
+                                pulse.cancel()
+                        except Exception:
+                            pass
                     try:
                         root.removeView(overlay)
                     except Exception:
                         pass
             close.setOnClickListener(CloseWorkspace())
+            self._attach_spring_touch(close)
+            top.bringToFront()
+            dock_scroll.bringToFront()
+            restore_order = saved_z_order + [mid for mid in saved_open_ids if mid not in saved_z_order]
+            for restore_id in restore_order:
+                for module_id, label, cloud_id in modules:
+                    if module_id == restore_id:
+                        _open_window(module_id, label, cloud_id)
+                        break
             if initial_module:
                 for module_id, label, cloud_id in modules:
                     if module_id == initial_module or cloud_id == initial_module:
                         _open_window(module_id, label, cloud_id)
                         break
-            else:
+            if not windows:
                 _open_window("trololo", "Trololo", "trololo")
+            _save_workspace_state()
             return overlay
         except Exception as exc:
             self._toast("Не удалось открыть Workspace: " + str(exc), error=True)

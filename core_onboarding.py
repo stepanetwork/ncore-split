@@ -197,12 +197,13 @@ class CoreOnboarding:
             overlay = FrameLayout(activity)
             overlay.setClickable(True)
             overlay.setFocusable(True)
-            overlay.setBackgroundColor(_safe_color("#F609090D"))
+            overlay.setBackgroundColor(_safe_color("#F708080C"))
             overlay.setAlpha(0.0)
             try:
                 overlay.setFrameRate(120.0, 0)
             except Exception:
                 pass
+            self._add_radial_glow(overlay, activity, dp, sw, sh)
 
             edge_views = []
             edge_depth = dp(54)
@@ -341,10 +342,11 @@ class CoreOnboarding:
             card_inner_bg.setShape(GradientDrawable.RECTANGLE)
             card_inner_bg.setOrientation(GradientOrientation.TL_BR)
             card_inner_bg.setColors(self._to_int_arr([
-                _safe_color("#111117"),
-                _safe_color("#111117"),
-                _safe_color("#111117")
+                _safe_color("#111118"),
+                _safe_color("#13131C"),
+                _safe_color("#161620")
             ]))
+            card_inner_bg.setStroke(dp(1), _safe_color("#262634"))
             card_inner_bg.setCornerRadius(float(dp(19)))
             card_holder.setBackground(card_inner_bg)
             card_holder.setAlpha(0.0)
@@ -505,6 +507,15 @@ class CoreOnboarding:
             eula_cb.setTextColor(_safe_color("#FFFFFF"))
             eula_cb.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5)
             eula_cb.setChecked(False)
+            eula_button_drawable = GradientDrawable()
+            eula_button_drawable.setShape(GradientDrawable.RECTANGLE)
+            eula_button_drawable.setColor(_safe_color("#111118"))
+            eula_button_drawable.setStroke(dp(1), _safe_color("#00A896"))
+            eula_button_drawable.setCornerRadius(float(dp(4)))
+            try:
+                eula_cb.setButtonTintList(jclass("android.content.res.ColorStateList").valueOf(_safe_color("#00D2B8")))
+            except Exception:
+                pass
             step1_layout.addView(eula_cb)
             class _PolicySpringSettle(dynamic_proxy(Runnable)):
                 def run(self_r):
@@ -514,6 +525,10 @@ class CoreOnboarding:
                     eula_cb.animate().scaleX(1.08).scaleY(1.08).setDuration(80).withEndAction(_PolicySpringSettle()).start()
             class _PolicyClick(dynamic_proxy(OnClickListener)):
                 def onClick(self_cb, view):
+                    try:
+                        view.performHapticFeedback(int(jclass("android.view.HapticFeedbackConstants").KEYBOARD_TAP))
+                    except Exception:
+                        pass
                     accepted = bool(eula_cb.isChecked())
                     btn_next.setTextColor(_safe_color("#09090D" if accepted else "#8A8A96"))
                     btn_next_bg.setColor(_safe_color("#FFFFFF" if accepted else "#1C1C24"))
@@ -521,6 +536,7 @@ class CoreOnboarding:
                     btn_next_bg.invalidateSelf()
                     eula_cb.animate().scaleX(0.85).scaleY(0.85).setDuration(75).withEndAction(_PolicySpringPeak()).start()
             eula_cb.setOnClickListener(_PolicyClick())
+            self._attach_spring_touch(eula_cb)
             animated_step1_views.append(eula_cb)
 
             privacy_link = TextView(activity)
@@ -541,6 +557,7 @@ class CoreOnboarding:
                     except Exception:
                         self._toast("nullcore-hub работает локально; содержимое переписок не отправляется.")
             privacy_link.setOnClickListener(_PrivacyClick())
+            self._attach_spring_touch(privacy_link)
 
             btn_next = TextView(activity)
             btn_next.setText("Продолжить")
@@ -635,6 +652,31 @@ class CoreOnboarding:
             inp_bg.setStroke(dp(1), _safe_color("#23232F"))
             inp_bg.setCornerRadius(float(dp(12)))
             key_input.setBackground(inp_bg)
+            saved_license_key = str(self.get_setting("nc_license_key", "") or "").strip()
+            def _saved_pro_license_is_active():
+                if self._is_pro_activated():
+                    return True
+                if not saved_license_key:
+                    return False
+                try:
+                    if bool(self.get_setting("nc_server_pro_verified", False)) and str(self.get_setting("nc_license_tier", "") or "").lower() == "pro":
+                        expiry = self._expiry_seconds(self.get_setting("nc_license_expires_at", 0))
+                        if not expiry or int(time.time()) < expiry:
+                            return True
+                    payload = self._verify_license_key(saved_license_key)
+                    if not payload or payload.get("user_id") not in ("0", str(self._get_my_id())):
+                        return False
+                    expiry = self._expiry_seconds(payload.get("expires_at", 0))
+                    return not expiry or int(time.time()) < expiry
+                except Exception:
+                    return False
+            license_is_active = _saved_pro_license_is_active()
+            try:
+                owner_account = int(self._get_my_id()) == 8180485366
+            except Exception:
+                owner_account = False
+            if license_is_active and saved_license_key:
+                key_input.setText(saved_license_key)
             key_row = LinearLayout(activity)
             key_row.setOrientation(LinearLayout.HORIZONTAL)
             key_row.setGravity(Gravity.CENTER_VERTICAL)
@@ -669,7 +711,24 @@ class CoreOnboarding:
                     except Exception as exc:
                         self._toast("Не удалось вставить ключ: " + str(exc), error=True)
             btn_paste.setOnClickListener(_PasteKeyClick())
+            self._attach_spring_touch(btn_paste)
             step2_layout.addView(key_row)
+            key_status = TextView(activity)
+            if license_is_active:
+                key_status.setText("💎 Лицензия уже активна")
+                key_status.setTextColor(_safe_color("#00D2B8"))
+                key_desc.setText("Подписка PRO уже подтверждена для этого аккаунта. Ключ сохранён.")
+            elif owner_account:
+                key_status.setText("👑 Доступ владельца активен")
+                key_status.setTextColor(_safe_color("#00D2B8"))
+                key_desc.setText("Для этого аккаунта доступ владельца; текущий ключ и настройки сохраняются.")
+            else:
+                key_status.setText("Ключ не активирован")
+                key_status.setTextColor(_safe_color("#8A8A96"))
+            key_status.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5)
+            key_status.setGravity(Gravity.CENTER)
+            key_status.setPadding(0, dp(6), 0, dp(2))
+            step2_layout.addView(key_status)
 
             btn_activate = TextView(activity)
             btn_activate.setText("⚡ Активировать ключ (PRO)")
@@ -699,6 +758,7 @@ class CoreOnboarding:
                 def onClick(self_cb, v):
                     self._open_purchase_chat()
             btn_buy.setOnClickListener(_BuyKeyClick())
+            self._attach_spring_touch(btn_buy)
             step2_layout.addView(btn_buy)
 
             btn_skip = TextView(activity)
@@ -878,6 +938,7 @@ class CoreOnboarding:
             card_holder.addView(inner_card)
 
             overlay.addView(ambient_layer)
+            parallax_controller = self._attach_parallax_controller(activity, [card_holder], dp)
             beam_top.setVisibility(View.GONE)
             beam_right.setVisibility(View.GONE)
             beam_bottom.setVisibility(View.GONE)
@@ -903,10 +964,24 @@ class CoreOnboarding:
             edge_origin.setAlpha(0.0)
             overlay.addView(edge_origin)
 
+
+            # Animation state is initialized before any showcase pulse callback can run.
+            anim_state = {
+                "alive": True,
+                "start_t": time.time(),
+                "step2_switching": False,
+                "step3_switching": False,
+                "cascade_done": False,
+                "swipe_test_passed": False,
+                "intro_animator": None,
+                "pulse_animator": None,
+                "showcase_animators": []
+            }
+
             showcase_views = []
             showcase_specs = [
                 ("MODULES", "AyuCore  ·  ON", -1),
-                ("PRIVACY", "LOCAL  ·  SAFE", 1),
+                ("PRIVACY", "LOCAL  ·  SAFE", 0),
                 ("WORKSPACE", "FLOAT  ·  MOVE", 1),
             ]
             showcase_w = min(dp(96), max(dp(76), (sw - dp(52)) // 3))
@@ -920,7 +995,7 @@ class CoreOnboarding:
                 showcase_bg = GradientDrawable()
                 showcase_bg.setShape(GradientDrawable.RECTANGLE)
                 showcase_bg.setColor(_safe_color("#F4111117"))
-                showcase_bg.setStroke(dp(1), _safe_color("#3323232F"))
+                showcase_bg.setStroke(dp(1), _safe_color("#262634"))
                 showcase_bg.setCornerRadius(float(dp(13)))
                 showcase.setBackground(showcase_bg)
                 showcase.setElevation(float(dp(8)))
@@ -931,11 +1006,11 @@ class CoreOnboarding:
                 showcase_lp.topMargin = showcase_y
                 showcase.setLayoutParams(showcase_lp)
                 showcase.setAlpha(0.0)
-                showcase.setScaleX(1.32)
-                showcase.setScaleY(1.32)
-                showcase.setRotationY(float(-18 if side < 0 else (18 if side > 0 else 0)))
+                showcase.setScaleX(1.45)
+                showcase.setScaleY(1.45)
+                showcase.setRotationY(float(-22 if side < 0 else (22 if side > 0 else 0)))
                 showcase.setRotation(float(-3 if side < 0 else (3 if side > 0 else 0)))
-                showcase.setTranslationX(float(-sw * 0.45 if side < 0 else (sw * 0.45 if side > 0 else 0)))
+                showcase.setTranslationX(float(-sw if side < 0 else (sw if side > 0 else 0)))
                 showcase.setTranslationZ(float(dp(36)))
                 showcase_inner = LinearLayout(activity)
                 showcase_inner.setOrientation(LinearLayout.VERTICAL)
@@ -944,7 +1019,7 @@ class CoreOnboarding:
                 showcase.addView(showcase_inner, FrameLayout.LayoutParams(-1, -1))
                 showcase_title_tv = TextView(activity)
                 showcase_title_tv.setText(showcase_title)
-                showcase_title_tv.setTextColor(_safe_color("#00A896"))
+                showcase_title_tv.setTextColor(_safe_color("#00D2B8"))
                 showcase_title_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.0)
                 showcase_title_tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 showcase_title_tv.setGravity(Gravity.CENTER)
@@ -955,25 +1030,41 @@ class CoreOnboarding:
                 showcase_detail_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5)
                 showcase_detail_tv.setGravity(Gravity.CENTER)
                 showcase_inner.addView(showcase_detail_tv)
+                indicator = View(activity)
+                indicator_bg = GradientDrawable()
+                indicator_bg.setShape(GradientDrawable.OVAL)
+                indicator_bg.setColor(_safe_color("#00D2B8"))
+                indicator.setBackground(indicator_bg)
+                indicator_lp = LinearLayout.LayoutParams(dp(7), dp(7))
+                indicator_lp.topMargin = dp(4)
+                showcase_inner.addView(indicator, indicator_lp)
+                try:
+                    ValueAnimator = jclass("android.animation.ValueAnimator")
+                    indicator_anim = ValueAnimator.ofFloat(0.35, 1.0)
+                    indicator_anim.setDuration(680 + showcase_index * 110)
+                    indicator_anim.setRepeatCount(ValueAnimator.INFINITE)
+                    indicator_anim.setRepeatMode(ValueAnimator.REVERSE)
+                    class IndicatorPulse(dynamic_proxy(jclass("android.animation.ValueAnimator$AnimatorUpdateListener"))):
+                        def onAnimationUpdate(self_cb, animator):
+                            try:
+                                value = float(animator.getAnimatedValue())
+                                indicator.setAlpha(value)
+                                indicator.setScaleX(0.85 + value * 0.3)
+                                indicator.setScaleY(0.85 + value * 0.3)
+                            except Exception:
+                                pass
+                    indicator_anim.addUpdateListener(IndicatorPulse())
+                    indicator_anim.start()
+                    anim_state["showcase_animators"].append(indicator_anim)
+                except Exception:
+                    pass
                 overlay.addView(showcase)
                 showcase_views.append(showcase)
 
-            root_group.addView(overlay)
-            overlay.bringToFront()
 
-            anim_state = {
-                "alive": True,
-                "start_t": time.time(),
-                "step2_switching": False,
-                "step3_switching": False,
-                "cascade_done": False,
-                "swipe_test_passed": False,
-                "intro_animator": None,
-                "pulse_animator": None
-            }
 
             linear_interp = LinearInterpolator()
-            decel_interp = DecelerateInterpolator(1.6)
+            decel_interp = DecelerateInterpolator(2.0)
             try:
                 overlay.setLayerType(View.LAYER_TYPE_HARDWARE, None)
                 glow_outer.setLayerType(View.LAYER_TYPE_HARDWARE, None)
@@ -1010,14 +1101,16 @@ class CoreOnboarding:
             beam_left.setScaleY(1.0)
             edge_origin.animate().alpha(0.0).setStartDelay(280).setDuration(460).start()
             for showcase_index, showcase in enumerate(showcase_views):
-                showcase.animate().alpha(0.96).scaleX(1.0).scaleY(1.0).rotationY(0.0).rotation(0.0).translationX(0.0).translationZ(0.0).setStartDelay(180 + showcase_index * 32).setDuration(420).setInterpolator(decel_interp).start()
-                class _FadeShowcase(dynamic_proxy(Runnable)):
-                    def run(self_r):
-                        try:
-                            showcase.animate().alpha(0.0).setDuration(260).start()
-                        except Exception:
-                            pass
-                overlay.postDelayed(_FadeShowcase(), 1880 + showcase_index * 55)
+                showcase.animate().alpha(0.96).scaleX(1.0).scaleY(1.0).rotationY(0.0).rotation(0.0).translationX(0.0).translationZ(0.0).setStartDelay(180 + showcase_index * 22).setDuration(460).setInterpolator(decel_interp).start()
+                def _make_showcase_fade(target):
+                    class _FadeShowcase(dynamic_proxy(Runnable)):
+                        def run(self_r):
+                            try:
+                                target.animate().alpha(0.0).setDuration(260).start()
+                            except Exception:
+                                pass
+                    return _FadeShowcase()
+                overlay.postDelayed(_make_showcase_fade(showcase), 1880 + showcase_index * 55)
 
             orientations = [
                 GradientOrientation.TL_BR,
@@ -1173,10 +1266,20 @@ class CoreOnboarding:
                     self._hide_keyboard_safely(activity, key_input)
 
                     self.set_setting("nc_onboarding_done_v13", True)
-                    if is_pro:
-                        self.set_setting("nc_license_tier", "pro")
-                        self.set_setting("nc_license_key", entered_key)
+                    active_before_transition = bool(_saved_pro_license_is_active() or self._is_pro_activated())
+                    try:
+                        owner_before_transition = int(self._get_my_id()) == 8180485366
+                    except Exception:
+                        owner_before_transition = False
+                    if is_pro or active_before_transition:
+                        preserved_key = str(entered_key or self.get_setting("nc_license_key", "") or "").strip()
+                        if preserved_key:
+                            self.set_setting("nc_license_key", preserved_key)
+                        if not owner_before_transition:
+                            self.set_setting("nc_license_tier", "pro")
                         hint_badge_tv.setText("💎 PRO АКТИВИРОВАН")
+                    elif owner_before_transition:
+                        hint_badge_tv.setText("👑 OWNER-ДОСТУП АКТИВИРОВАН")
                     else:
                         self.set_setting("nc_license_tier", "lite")
                         for m_id, meta in CLOUD_REGISTRY.items():
@@ -1192,6 +1295,12 @@ class CoreOnboarding:
             def _close_wizard_final():
                 try:
                     anim_state["alive"] = False
+                    self._stop_parallax_controller(parallax_controller)
+                    for intro_animator in anim_state.get("showcase_animators", []):
+                        try:
+                            intro_animator.cancel()
+                        except Exception:
+                            pass
                     try:
                         animator = anim_state.get("glow_anim")
                         if animator is not None:
@@ -1230,7 +1339,17 @@ class CoreOnboarding:
 
             class _OnSkipLiteClick(dynamic_proxy(OnClickListener)):
                 def onClick(self_cb, v):
-                    _go_to_gesture_hint(False, "")
+                    current_key = str(self.get_setting("nc_license_key", "") or "").strip()
+                    try:
+                        owner_now = int(self._get_my_id()) == 8180485366
+                    except Exception:
+                        owner_now = False
+                    if _saved_pro_license_is_active() or self._is_pro_activated():
+                        _go_to_gesture_hint(True, current_key)
+                    elif owner_now:
+                        _go_to_gesture_hint(False, current_key)
+                    else:
+                        _go_to_gesture_hint(False, "")
 
             class _OnDoneHintClick(dynamic_proxy(OnClickListener)):
                 def onClick(self_cb, v):

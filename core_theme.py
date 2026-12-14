@@ -77,6 +77,93 @@ def _safe_color(value, default_int=0xFF000000):
         return int(default_int)
 
 
+class ParallaxSensorController:
+    """Small, lifecycle-bound accelerometer controller for overlay card layers."""
+    def __init__(self, activity, targets, dp_fn):
+        self.activity = activity
+        self.targets = [v for v in (targets or []) if v is not None]
+        self.dp = dp_fn
+        self.manager = None
+        self.sensor = None
+        self.listener = None
+        self.active = False
+        self.filtered = None
+        self.bases = []
+
+    def start(self):
+        try:
+            Context = jclass("android.content.Context")
+            SensorManager = jclass("android.hardware.SensorManager")
+            SensorListener = jclass("android.hardware.SensorEventListener")
+            self.manager = self.activity.getSystemService(Context.SENSOR_SERVICE)
+            if self.manager is None:
+                return False
+            self.sensor = self.manager.getDefaultSensor(9)  # TYPE_GRAVITY
+            if self.sensor is None:
+                self.sensor = self.manager.getDefaultSensor(1)  # TYPE_ACCELEROMETER
+            if self.sensor is None:
+                return False
+            self.bases = []
+            for target in self.targets:
+                try:
+                    self.bases.append((float(target.getTranslationX()), float(target.getTranslationY()), float(target.getRotationX()), float(target.getRotationY())))
+                except Exception:
+                    self.bases.append((0.0, 0.0, 0.0, 0.0))
+            controller = self
+            class Listener(dynamic_proxy(SensorListener)):
+                def onSensorChanged(self_cb, event):
+                    try:
+                        values = event.values
+                        sample = (float(values[0]), float(values[1]), float(values[2]))
+                        if controller.filtered is None:
+                            controller.filtered = sample
+                        else:
+                            controller.filtered = tuple(controller.filtered[i] + 0.12 * (sample[i] - controller.filtered[i]) for i in range(3))
+                        fx, fy, _fz = controller.filtered
+                        scale = max(1.0, float(controller.dp(6)))
+                        norm_x = max(-1.0, min(1.0, fx / 9.81))
+                        norm_y = max(-1.0, min(1.0, fy / 9.81))
+                        tx, ty = norm_x * scale, -norm_y * scale
+                        rx, ry = norm_y * 1.8, norm_x * 1.8
+                        def apply_pose():
+                            if not controller.active:
+                                return
+                            for index, target in enumerate(controller.targets):
+                                bx, by, brx, bry = controller.bases[index]
+                                target.setTranslationX(float(bx + tx))
+                                target.setTranslationY(float(by + ty))
+                                target.setRotationX(float(max(-1.8, min(1.8, brx + rx))))
+                                target.setRotationY(float(max(-1.8, min(1.8, bry + ry))))
+                        client_utils.run_on_ui_thread(apply_pose)
+                    except Exception:
+                        pass
+                def onAccuracyChanged(self_cb, sensor, accuracy):
+                    pass
+            self.listener = Listener()
+            self.active = bool(self.manager.registerListener(self.listener, self.sensor, 1))
+            return self.active
+        except Exception:
+            self.stop()
+            return False
+
+    def stop(self):
+        self.active = False
+        try:
+            if self.manager is not None and self.listener is not None:
+                self.manager.unregisterListener(self.listener)
+        except Exception:
+            pass
+        try:
+            if getattr(self, "attach_listener", None) is not None and self.targets:
+                self.targets[0].removeOnAttachStateChangeListener(self.attach_listener)
+        except Exception:
+            pass
+        self.attach_listener = None
+        self.listener = None
+        self.sensor = None
+        self.manager = None
+
+
 class CoreTheme:
     def _remove_gesture_zone(self):
         def _rem():
@@ -113,6 +200,70 @@ class CoreTheme:
             pass
         return dp_fn(32)
 
+    def _make_glass_background(self, dp_fn, radius_dp=16, active=False):
+        try:
+            GradientDrawable = jclass("android.graphics.drawable.GradientDrawable")
+            Orientation = jclass("android.graphics.drawable.GradientDrawable$Orientation")
+            bg = GradientDrawable()
+            bg.setShape(GradientDrawable.RECTANGLE)
+            bg.setOrientation(Orientation.TOP_BOTTOM)
+            bg.setColors(self._to_int_arr([_safe_color("#111118"), _safe_color("#161620")]))
+            bg.setStroke(dp_fn(1), _safe_color("#008B9B" if active else "#262634"))
+            bg.setCornerRadius(float(dp_fn(radius_dp)))
+            return bg
+        except Exception:
+            return None
+
+    def _add_radial_glow(self, parent, activity, dp_fn, width=-1, height=-1):
+        try:
+            Frame = jclass("android.widget.FrameLayout")
+            View = jclass("android.view.View")
+            GradientDrawable = jclass("android.graphics.drawable.GradientDrawable")
+            glow = View(activity)
+            bg = GradientDrawable()
+            bg.setShape(GradientDrawable.RECTANGLE)
+            bg.setGradientType(1)
+            bg.setGradientCenter(0.5, 0.36)
+            bg.setGradientRadius(float(dp_fn(360)))
+            bg.setColors(self._to_int_arr([_safe_color("#26004755"), _safe_color("#0008080C")]))
+            glow.setBackground(bg)
+            glow.setClickable(False)
+            glow.setImportantForAccessibility(2)
+            parent.addView(glow, Frame.LayoutParams(width, height))
+            return glow
+        except Exception:
+            return None
+
+    def _attach_breathing_stroke(self, view, drawable, dp_fn, duration_ms=2100):
+        try:
+            ValueAnimator = jclass("android.animation.ValueAnimator")
+            Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
+            Color = jclass("android.graphics.Color")
+            animator = ValueAnimator.ofFloat(0.0, 1.0)
+            animator.setDuration(int(duration_ms))
+            animator.setRepeatCount(ValueAnimator.INFINITE)
+            animator.setRepeatMode(ValueAnimator.REVERSE)
+            class StrokePulse(dynamic_proxy(Update)):
+                def onAnimationUpdate(self_cb, source):
+                    try:
+                        t = float(source.getAnimatedValue())
+                        a = (0, 139, 155)
+                        b = (0, 210, 184)
+                        color = Color.rgb(int(a[0] + (b[0] - a[0]) * t), int(a[1] + (b[1] - a[1]) * t), int(a[2] + (b[2] - a[2]) * t))
+                        drawable.setStroke(dp_fn(1), color)
+                        drawable.invalidateSelf()
+                    except Exception:
+                        pass
+            animator.addUpdateListener(StrokePulse())
+            animator.start()
+            try:
+                view.setTag(0x4E4301, animator)
+            except Exception:
+                pass
+            return animator
+        except Exception:
+            return None
+
     def _get_navigation_bar_height(self, activity, dp_fn):
         try:
             res = activity.getResources()
@@ -124,16 +275,22 @@ class CoreTheme:
         return dp_fn(24)
 
     def _attach_spring_touch(self, view):
-        """Add press feedback without consuming clicks or child gestures."""
+        """Tactile press feedback for leaf buttons and switches only."""
         try:
             Touch = jclass("android.view.View$OnTouchListener")
             OvershootInterpolator = jclass("android.view.animation.OvershootInterpolator")
+            Haptics = jclass("android.view.HapticFeedbackConstants")
             interp = OvershootInterpolator(1.2)
+            try:
+                keyboard_tap = int(Haptics.KEYBOARD_TAP)
+            except Exception:
+                keyboard_tap = 3
             class SpringTouch(dynamic_proxy(Touch)):
                 def onTouch(self_cb, target, event):
                     try:
                         action = int(event.getActionMasked())
                         if action == 0:
+                            target.performHapticFeedback(keyboard_tap)
                             target.animate().scaleX(0.955).scaleY(0.955).setDuration(85).start()
                         elif action in (1, 3):
                             target.animate().scaleX(1.0).scaleY(1.0).setDuration(150).setInterpolator(interp).start()
@@ -144,6 +301,36 @@ class CoreTheme:
         except Exception:
             pass
         return view
+
+    def _attach_parallax_controller(self, activity, targets, dp_fn):
+        try:
+            controller = ParallaxSensorController(activity, targets, dp_fn)
+            if not controller.start():
+                return None
+            try:
+                AttachListener = jclass("android.view.View$OnAttachStateChangeListener")
+                target = controller.targets[0] if controller.targets else None
+                if target is not None:
+                    owner = controller
+                    class ParallaxDetach(dynamic_proxy(AttachListener)):
+                        def onViewAttachedToWindow(self_cb, view):
+                            pass
+                        def onViewDetachedFromWindow(self_cb, view):
+                            owner.stop()
+                    controller.attach_listener = ParallaxDetach()
+                    target.addOnAttachStateChangeListener(controller.attach_listener)
+            except Exception:
+                pass
+            return controller
+        except Exception:
+            return None
+
+    def _stop_parallax_controller(self, controller):
+        try:
+            if controller is not None:
+                controller.stop()
+        except Exception:
+            pass
 
     def _is_gesture_screen_allowed(self, frag):
         if frag is None:
@@ -358,6 +545,7 @@ class CoreTheme:
                     _apply_visual(new_val, animate=True)
 
         track.setOnClickListener(_SwClick())
+        self._attach_spring_touch(track)
         return track, _apply_visual
 
     def _to_int_arr(self, py_ints):

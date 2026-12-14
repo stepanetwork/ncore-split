@@ -85,12 +85,15 @@ class CoreUI:
             menu_overlay = FrameLayout(activity)
             menu_overlay.setClickable(True)
             menu_overlay.setFocusable(True)
-            menu_overlay.setBackgroundColor(Color.argb(248, 9, 9, 13))
-            menu_overlay.setAlpha(0.0)
+            menu_overlay.setBackgroundColor(_safe_color("#F708080C"))
+            menu_overlay.setClipChildren(False)
+            menu_overlay.setClipToPadding(False)
             try:
                 menu_overlay.setFrameRate(120.0, 0)
             except Exception:
                 pass
+            menu_overlay.setAlpha(0.0)
+            self._add_radial_glow(menu_overlay, activity, dp, sw, sh)
 
             edge_views = []
 
@@ -128,15 +131,21 @@ class CoreUI:
             bento_stage.setLayoutParams(stage_lp)
             bento_stage.setClipChildren(False)
             bento_stage.setClipToPadding(False)
+            try:
+                bento_stage.setFrameRate(120.0, 0)
+            except Exception:
+                pass
+            bento_stage.setCameraDistance(float(dp(1400)))
 
             def _make_neon_box(init_w, init_h, init_x, init_y, corner_dp=19):
                 shell = FrameLayout(activity)
                 sh_bg = GradientDrawable()
                 sh_bg.setShape(GradientDrawable.RECTANGLE)
                 sh_bg.setColor(_safe_color("#F409090D"))
-                sh_bg.setStroke(dp(1), _safe_color("#33FFFFFF"))
+                sh_bg.setStroke(dp(1), _safe_color("#262634"))
                 sh_bg.setCornerRadius(float(dp(corner_dp)))
-                shell.setBackground(sh_bg)
+                glass_bg = self._make_glass_background(dp, corner_dp, False)
+                shell.setBackground(glass_bg if glass_bg is not None else sh_bg)
                 try:
                     shell.setElevation(float(dp(14)))
                     shell.setOutlineSpotShadowColor(_safe_color("#33007791"))
@@ -161,6 +170,8 @@ class CoreUI:
                 b_bg.setCornerRadius(float(dp(corner_dp - 2)))
                 body.setBackground(b_bg)
                 body.setLayoutParams(FrameLayout.LayoutParams(-1, -1))
+                body.setClipChildren(False)
+                body.setClipToPadding(False)
                 body.setPadding(dp(13), dp(11), dp(13), dp(11))
                 shell.addView(body)
                 return shell, sh_bg, body
@@ -207,9 +218,20 @@ class CoreUI:
                 except Exception:
                     pass
 
+                self._stop_parallax_controller(parallax_controller)
+                try:
+                    pulse = modules_card.getTag(0x4E4301)
+                    if pulse is not None:
+                        pulse.cancel()
+                except Exception:
+                    pass
                 for tile in dashboard_tiles:
                     try:
-                        tile.animate().scaleX(1.28).scaleY(1.28).alpha(0.0).setDuration(200).start()
+                        px = float(tile.getX()) + float(tile.getWidth()) * 0.5
+                        py = float(tile.getY()) + float(tile.getHeight()) * 0.5
+                        dx = (px - float(grid_w) * 0.5) * 1.75
+                        dy = (py - float(avail_h) * 0.5) * 1.75
+                        tile.animate().translationX(dx).translationY(dy).scaleX(1.5).scaleY(1.5).alpha(0.0).setDuration(220).setInterpolator(DecelerateInterpolator(1.8)).start()
                     except Exception:
                         pass
 
@@ -220,6 +242,9 @@ class CoreUI:
                         except Exception:
                             pass
                         self.hub_menu_open = False
+                        self._stop_parallax_controller(parallax_controller)
+                        if getattr(self, "_bento_close_action", None) is _close_menu:
+                            self._bento_close_action = None
                         if self.gesture_zone is not None and not self.onboarding_showing:
                             self.gesture_zone.setVisibility(View.VISIBLE)
 
@@ -228,6 +253,8 @@ class CoreUI:
                 bento_stage.animate().translationY(-float(dp(42))).scaleX(0.28).scaleY(0.10).alpha(0.0).setDuration(240).setInterpolator(smooth_close).start()
                 menu_overlay.animate().alpha(0.0).setDuration(200).start()
                 menu_overlay.postDelayed(_RemMenuRun(), 205)
+
+            self._bento_close_action = _close_menu
 
             # ================= ВЫДВИЖНАЯ ПАНЕЛЬ ВЫБОРА (ДЛЯ SELECTOR-ЭЛЕМЕНТОВ) =================
             pk_hdr = LinearLayout(activity)
@@ -940,7 +967,6 @@ class CoreUI:
                     return _RowC()
 
                 m_row.setOnClickListener(_make_row_click())
-                self._attach_spring_touch(m_row)
                 b1_list.addView(m_row)
 
             b1_scroll.addView(b1_list)
@@ -984,6 +1010,7 @@ class CoreUI:
                         fn(v)
 
                 b.setOnClickListener(_MC())
+                self._attach_spring_touch(b)
                 boxM_body.addView(b)
 
             _add_misc_btn("🔒 Шифр", True, lambda _v: self._export_encrypted_bundle(0))
@@ -1007,9 +1034,12 @@ class CoreUI:
             dashboard_scroll = ScrollView(activity)
             dashboard_scroll.setVerticalScrollBarEnabled(False)
             dashboard_scroll.setFillViewport(True)
+            dashboard_scroll.setClipChildren(False)
+            dashboard_scroll.setClipToPadding(False)
             dashboard_scroll.addView(dashboard)
             bento_stage.addView(dashboard_scroll, FrameLayout.LayoutParams(-1, -1))
             dashboard_tiles = []
+            parallax_controller = None
 
             def _dash_text(value):
                 label = TextView(activity)
@@ -1031,7 +1061,8 @@ class CoreUI:
                 shell = LinearLayout(activity)
                 shell.setOrientation(LinearLayout.VERTICAL)
                 shell.setPadding(dp(10), dp(8), dp(10), dp(8))
-                shell.setBackground(_dash_shape("#111117", "#23232F", 14))
+                glass_bg = self._make_glass_background(dp, 14, False)
+                shell.setBackground(glass_bg if glass_bg is not None else _dash_shape("#111117", "#262634", 14))
                 shell.setClipToOutline(True)
                 heading = TextView(activity)
                 heading.setText(title_text)
@@ -1047,13 +1078,14 @@ class CoreUI:
                     sub.setPadding(0, dp(2), 0, dp(3))
                     shell.addView(sub)
                 dashboard_tiles.append(shell)
-                self._attach_spring_touch(shell)
                 return shell
 
             def _dash_row(left, right, height_dp):
                 row = LinearLayout(activity)
                 row.setOrientation(LinearLayout.HORIZONTAL)
                 row.setGravity(Gravity.TOP)
+                row.setClipChildren(False)
+                row.setClipToPadding(False)
                 lp = LinearLayout.LayoutParams(-1, dp(height_dp))
                 lp.bottomMargin = dp(7)
                 dashboard.addView(row, lp)
@@ -1078,10 +1110,6 @@ class CoreUI:
                 parent.addView(button, lp)
                 class DashAction(dynamic_proxy(OnClickListener)):
                     def onClick(self_cb, view):
-                        try:
-                            view.performHapticFeedback(1)
-                        except Exception:
-                            pass
                         action()
                 button.setOnClickListener(DashAction())
                 self._attach_spring_touch(button)
@@ -1118,6 +1146,8 @@ class CoreUI:
             # 2. Compact module toggles and tier badge.
             tier = "OWNER" if owner_user else ("PRO" if self._is_pro_activated() else "LITE")
             modules_card = _dash_card("МОДУЛИ")
+            modules_bg = modules_card.getBackground()
+            modules_pulse = self._attach_breathing_stroke(modules_card, modules_bg, dp, 2400)
             modules_card.setClipChildren(False)
             modules_card.setClipToPadding(False)
             tier_badge = TextView(activity)
@@ -1183,7 +1213,6 @@ class CoreUI:
                             self._open_module_workspace(mid)
                     return OpenModule()
                 module_row.setOnClickListener(_make_module_open())
-                self._attach_spring_touch(module_row)
                 module_col.addView(module_row)
             _dash_row(tools_card, modules_card, 230)
 
@@ -1191,7 +1220,7 @@ class CoreUI:
             status_card = _dash_card("nullcore v5.1")
             status_card.setBackground(_dash_shape("#171720", "#23232F", 14))
             connection = TextView(activity)
-            connection.setText("◌  nullcore v5.1 • Синхронизация...")
+            connection.setText("◌  API • Синхронизация...")
             connection.setTextColor(_safe_color("#8A8A96"))
             connection.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
             status_card.addView(connection)
@@ -1209,15 +1238,15 @@ class CoreUI:
             def _ping_worker():
                 endpoint = str(self._worker_url() or "").rstrip("/")
                 if not endpoint.startswith("https://"):
-                    result = ("◌  nullcore v5.1 • Синхронизация...", "#8A8A96")
+                    result = ("◌  API • Синхронизация...", "#8A8A96")
                 else:
                     try:
                         request = urllib.request.Request(endpoint + "/health", headers={"Accept": "application/json"})
                         with urllib.request.urlopen(request, timeout=5) as response:
                             ok = 200 <= int(response.getcode()) < 400
-                        result = (("●  nullcore v5.1 • Online", "#00A896") if ok else ("◌  nullcore v5.1 • Синхронизация...", "#8A8A96"))
+                        result = (("●  API • Online", "#00D2B8") if ok else ("◌  API • Синхронизация...", "#8A8A96"))
                     except Exception:
-                        result = ("◌  nullcore v5.1 • Синхронизация...", "#8A8A96")
+                        result = ("◌  API • Синхронизация...", "#8A8A96")
                 def _update_ping():
                     connection.setText(result[0])
                     connection.setTextColor(_safe_color(result[1]))
@@ -1233,15 +1262,18 @@ class CoreUI:
                 account_id = int(self._get_my_id())
             except Exception:
                 account_id = 0
-            profile.addView(_dash_text("ID  " + str(account_id)))
-            profile.addView(_dash_text("Тариф  " + ("PRO" if self._is_pro_activated() else "LITE")))
+            if owner_user:
+                profile.addView(_dash_text("Статус: OWNER • Безлимит"))
+            else:
+                profile.addView(_dash_text("Тариф  " + ("PRO" if self._is_pro_activated() else "LITE")))
             expiry = 0
             try:
                 expiry = int(self._expiry_seconds(self.get_setting("nc_license_expires_at", 0)))
             except Exception:
                 pass
             days_left = max(0, (expiry - int(time.time()) + 86399) // 86400) if expiry else 0
-            profile.addView(_dash_text("До окончания  " + (str(days_left) + " дн." if expiry else ("Без срока" if self._is_pro_activated() else "—"))))
+            if not owner_user:
+                profile.addView(_dash_text("Осталось  " + (str(days_left) + " дн." if expiry else ("Без срока" if self._is_pro_activated() else "—"))))
             def _quick_activate():
                 try:
                     Builder = jclass("org.telegram.ui.ActionBar.AlertDialog$Builder")
@@ -1260,7 +1292,8 @@ class CoreUI:
                     Builder(activity).setTitle("Активация PRO").setView(field).setPositiveButton("Активировать", ActivateKey()).setNegativeButton("Отмена", None).show()
                 except Exception as exc:
                     self._toast("Не удалось открыть активацию: " + str(exc), error=True)
-            _dash_action(profile, "🔑  Активировать ключ", _quick_activate, True)
+            if not owner_user:
+                _dash_action(profile, "🔑  Активировать ключ", _quick_activate, True)
 
             # 5. NullToast, swipe sensitivity and core source.
             behavior = _dash_card("УВЕДОМЛЕНИЯ И ПОВЕДЕНИЕ")
@@ -1287,6 +1320,7 @@ class CoreUI:
                     self.set_setting("nc_swipe_sensitivity", value)
                     _refresh_sensitivity()
             sensitivity.setOnClickListener(SensitivityClick())
+            self._attach_spring_touch(sensitivity)
             behavior.addView(sensitivity)
             source = TextView(activity)
             source.setText("Источник  ·  " + ("Local Dev" if int(self.get_setting("nc_core_source_mode", 0) or 0) == 1 else "GitHub"))
@@ -1298,6 +1332,7 @@ class CoreUI:
                     self._set_core_source_mode(value)
                     source.setText("Источник  ·  " + ("Local Dev" if value else "GitHub"))
             source.setOnClickListener(SourceClick())
+            self._attach_spring_touch(source)
             behavior.addView(source)
 
             # 6. Personal discount and contact.
@@ -1362,6 +1397,8 @@ class CoreUI:
 
             toggle_layout_tv.setOnClickListener(_ToggleBentoClick())
             close_tv.setOnClickListener(_CloseClick())
+            self._attach_spring_touch(toggle_layout_tv)
+            self._attach_spring_touch(close_tv)
             menu_overlay.setOnClickListener(_CloseClick())
 
             try:
@@ -1372,22 +1409,31 @@ class CoreUI:
             bento_stage.setPivotX(float(grid_w) * 0.5)
             bento_stage.setPivotY(0.0)
             bento_stage.setAlpha(1.0)
+            parallax_controller = self._attach_parallax_controller(activity, [bento_stage], dp)
             menu_overlay.animate().alpha(1.0).setDuration(260).setInterpolator(smooth_open).start()
-            tile_origins = ((-1, -1), (1, -1), (0, -1), (-1, 0), (1, 0), (-1, 1), (1, 1))
-            for tile_index, tile in enumerate(dashboard_tiles):
-                dx, dy = tile_origins[tile_index % len(tile_origins)]
-                tile.setPivotX(float(grid_w) * 0.5)
-                tile.setPivotY(float(dp(36)))
-                tile.setScaleX(1.55)
-                tile.setScaleY(1.55)
-                tile.setAlpha(0.0)
-                tile.setTranslationX(float(dx * dp(24)))
-                tile.setTranslationY(float(dy * dp(24)))
-                tile.setTranslationZ(float(dp(48)))
-                tile.setRotationY(float(dx * 12))
-                tile.setCameraDistance(float(dp(1200)))
-                tile.setTranslationZ(float(dp(36)))
-                tile.animate().translationX(0.0).translationY(0.0).translationZ(0.0).scaleX(1.0).scaleY(1.0).rotationY(0.0).alpha(1.0).setStartDelay(tile_index * 32).setDuration(380).setInterpolator(smooth_open).start()
+            class _FlyBentoTiles(dynamic_proxy(Runnable)):
+                def run(self_r):
+                    try:
+                        cx, cy = float(grid_w) * 0.5, float(avail_h) * 0.5
+                        for tile_index, tile in enumerate(dashboard_tiles):
+                            px = float(tile.getX()) + float(tile.getWidth()) * 0.5
+                            py = float(tile.getY()) + float(tile.getHeight()) * 0.5
+                            dx, dy = (px - cx) * 1.75, (py - cy) * 1.75
+                            tile.setPivotX(float(tile.getWidth()) * 0.5)
+                            tile.setPivotY(float(tile.getHeight()) * 0.5)
+                            scale = 1.6 if abs(px - cx) < float(grid_w) * 0.22 else 2.25
+                            tile.setScaleX(scale)
+                            tile.setScaleY(scale)
+                            tile.setAlpha(0.0)
+                            tile.setTranslationX(float(dx))
+                            tile.setTranslationY(float(dy))
+                            tile.setTranslationZ(float(dp(48)))
+                            tile.setRotationY(float(max(-22.0, min(22.0, dx / max(1.0, float(sw)) * 16.0))))
+                            tile.setCameraDistance(float(dp(1200)))
+                            tile.animate().translationX(0.0).translationY(0.0).translationZ(0.0).scaleX(1.0).scaleY(1.0).rotationY(0.0).alpha(1.0).setStartDelay(tile_index * 22).setDuration(460).setInterpolator(DecelerateInterpolator(2.2)).start()
+                    except Exception:
+                        pass
+            bento_stage.post(_FlyBentoTiles())
 
             orientations = [
                 GradientOrientation.TL_BR,
