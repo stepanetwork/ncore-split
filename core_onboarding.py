@@ -952,15 +952,10 @@ class CoreOnboarding:
             class _OnActivateProClick(dynamic_proxy(OnClickListener)):
                 def onClick(self_cb, v):
                     k_txt = str(key_input.getText()).strip()
-                    payload = self._verify_license_key(k_txt) if k_txt else None
-                    if not payload or str(payload.get("user_id", "")) not in ("0", str(self._get_my_id())):
-                        self._toast("⚠️ Ключ не прошёл проверку подписи или предназначен другому аккаунту", error=True)
+                    if not k_txt:
+                        self._toast("⚠️ Введите ключ активации", error=True)
                         return
-                    expires = int(payload.get("expires_at", 0) or 0)
-                    if expires and int(time.time()) >= expires:
-                        self._toast("⚠️ Срок действия ключа истёк", error=True)
-                        return
-                    self._activate_license_remote(k_txt, str(payload.get("key_id", "")), lambda: _go_to_gesture_hint(True, k_txt))
+                    self._activate_license_remote(k_txt, "", lambda: _go_to_gesture_hint(True, k_txt))
 
             class _OnSkipLiteClick(dynamic_proxy(OnClickListener)):
                 def onClick(self_cb, v):
