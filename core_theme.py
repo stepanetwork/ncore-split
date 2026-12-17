@@ -123,6 +123,28 @@ class CoreTheme:
             pass
         return dp_fn(32)
 
+    def _attach_overlay_back(self, overlay, on_back):
+        try:
+            View = jclass("android.view.View")
+            KeyEvent = jclass("android.view.KeyEvent")
+            Listener = jclass("android.view.View$OnKeyListener")
+            overlay.setFocusable(True)
+            overlay.setFocusableInTouchMode(True)
+            overlay.requestFocus()
+            class BackListener(dynamic_proxy(Listener)):
+                def onKey(self_cb, view, key_code, event):
+                    try:
+                        if int(key_code) == int(KeyEvent.KEYCODE_BACK) and int(event.getAction()) == int(KeyEvent.ACTION_UP):
+                            on_back()
+                            return True
+                    except Exception:
+                        pass
+                    return False
+            overlay.setOnKeyListener(BackListener())
+            return True
+        except Exception:
+            return False
+
     def _make_liquid_glass_bg(self, dp_fn, radius_dp=16, neon_accent=False, elev_dp=8):
         """Build a cheap native layered glass drawable; no bitmap blur or per-frame work."""
         try:
@@ -132,7 +154,7 @@ class CoreTheme:
             base = GradientDrawable()
             base.setShape(GradientDrawable.RECTANGLE)
             base.setOrientation(Orientation.TOP_BOTTOM)
-            base.setColors(self._to_int_arr([_safe_color("#D90D1017"), _safe_color("#B8131924")]))
+            base.setColors(self._to_int_arr([_safe_color("#9C10151F"), _safe_color("#7818202E")]))
             base.setCornerRadius(float(dp_fn(radius_dp)))
             sheen = GradientDrawable()
             sheen.setShape(GradientDrawable.RECTANGLE)
@@ -141,17 +163,20 @@ class CoreTheme:
             sheen.setCornerRadius(float(dp_fn(radius_dp)))
             edge = GradientDrawable()
             edge.setShape(GradientDrawable.RECTANGLE)
-            edge.setOrientation(Orientation.TOP_BOTTOM)
-            edge.setColors(self._to_int_arr([_safe_color("#4400D2B8"), _safe_color("#22007791")]) if neon_accent else self._to_int_arr([_safe_color("#52FFFFFF"), _safe_color("#18FFFFFF")]))
+            edge.setOrientation(Orientation.LEFT_RIGHT)
+            edge.setColors(self._to_int_arr([_safe_color("#66FFFFFF"), _safe_color("#2800D2B8")]) if not neon_accent else self._to_int_arr([_safe_color("#6600D2B8"), _safe_color("#28007791")]))
             edge.setCornerRadius(float(dp_fn(radius_dp)))
-            edge.setStroke(max(1, dp_fn(1)), _safe_color("#38FFFFFF" if not neon_accent else "#5500D2B8"))
+            edge.setStroke(max(1, dp_fn(1)), _safe_color("#52FFFFFF" if not neon_accent else "#6600D2B8"))
             Array = jclass("java.lang.reflect.Array")
             Drawable = jclass("android.graphics.drawable.Drawable")
             layers = Array.newInstance(Drawable.class_, 3)
             Array.set(layers, 0, base)
             Array.set(layers, 1, sheen)
             Array.set(layers, 2, edge)
+            highlight_inset = max(1, dp_fn(1))
             layer = LayerDrawable(layers)
+            layer.setLayerInset(1, highlight_inset, highlight_inset, highlight_inset, highlight_inset)
+            layer.setLayerInset(2, highlight_inset, highlight_inset, highlight_inset, highlight_inset)
             return layer
         except Exception:
             try:
@@ -165,19 +190,49 @@ class CoreTheme:
     def _make_glass_background(self, dp_fn, radius_dp=16, active=False):
         return self._make_liquid_glass_bg(dp_fn, radius_dp, active, 8)
 
+    def _post_glass_sheen(self, view, delay_ms=0):
+        try:
+            Runnable = jclass("java.lang.Runnable")
+            class PlaySheen(dynamic_proxy(Runnable)):
+                def run(self_cb):
+                    self._play_glass_sheen(view)
+            view.postDelayed(PlaySheen(), int(max(0, delay_ms)))
+        except Exception:
+            self._play_glass_sheen(view)
+
     def _play_glass_sheen(self, view):
+        """Sweep a non-interactive diagonal overlay across a ViewGroup once."""
         try:
             View = jclass("android.view.View")
-            view.setLayerType(View.LAYER_TYPE_HARDWARE, None)
-            view.setAlpha(0.82)
-            class _Restore(dynamic_proxy(jclass("java.lang.Runnable"))):
+            Frame = jclass("android.widget.FrameLayout")
+            Shape = jclass("android.graphics.drawable.GradientDrawable")
+            width, height = int(view.getWidth()), int(view.getHeight())
+            if width <= 0 or height <= 0 or not hasattr(view, "addView"):
+                return
+            host = Frame(view.getContext())
+            host.setClickable(False)
+            host.setFocusable(False)
+            host.setImportantForAccessibility(2)
+            host.setClipChildren(True)
+            band = View(view.getContext())
+            bg = Shape()
+            bg.setOrientation(jclass("android.graphics.drawable.GradientDrawable$Orientation").LEFT_RIGHT)
+            bg.setColors(self._to_int_arr([_safe_color("#00FFFFFF"), _safe_color("#38FFFFFF"), _safe_color("#00FFFFFF")]))
+            band.setBackground(bg)
+            band.setRotation(22.0)
+            band.setTranslationX(-float(width) * 0.5)
+            band.setAlpha(0.0)
+            host.addView(band, Frame.LayoutParams(max(1, width // 3), height * 2))
+            ViewGroupParams = jclass("android.view.ViewGroup$LayoutParams")
+            view.addView(host, ViewGroupParams(-1, -1))
+            class RemoveSheen(dynamic_proxy(jclass("java.lang.Runnable"))):
                 def run(self_cb):
                     try:
-                        view.setLayerType(View.LAYER_TYPE_NONE, None)
-                        view.requestLayout()
+                        view.removeView(host)
+                        band.setLayerType(View.LAYER_TYPE_NONE, None)
                     except Exception:
                         pass
-            view.animate().alpha(1.0).translationX(0.0).setDuration(260).withEndAction(_Restore()).start()
+            band.animate().translationX(float(width) * 1.4).alpha(1.0).setDuration(400).withLayer().withEndAction(RemoveSheen()).start()
         except Exception:
             pass
 
@@ -218,9 +273,9 @@ class CoreTheme:
             bg = GradientDrawable()
             bg.setShape(GradientDrawable.RECTANGLE)
             bg.setGradientType(1)
-            bg.setGradientCenter(0.5, 0.36)
-            bg.setGradientRadius(float(dp_fn(360)))
-            bg.setColors(self._to_int_arr([_safe_color("#26004755"), _safe_color("#0008080C")]))
+            bg.setGradientCenter(0.42, 0.38)
+            bg.setGradientRadius(float(dp_fn(520)))
+            bg.setColors(self._to_int_arr([_safe_color("#1A00A896"), _safe_color("#07131A"), _safe_color("#05070B")]))
             glow.setBackground(bg)
             glow.setClickable(False)
             glow.setImportantForAccessibility(2)
@@ -441,6 +496,11 @@ class CoreTheme:
         track_bg.setShape(GradientDrawable.RECTANGLE)
         track_bg.setCornerRadius(float(track_h // 2))
         track.setBackground(track_bg)
+        try:
+            track.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND)
+            track.setClipToOutline(True)
+        except Exception:
+            pass
 
         thumb = View(activity)
         thumb_lp = FrameLayout.LayoutParams(thumb_sz, thumb_sz)
@@ -463,10 +523,20 @@ class CoreTheme:
                 track_bg.setColor(_safe_color("#007791"))
                 track_bg.setStroke(dp_fn(1), _safe_color("#00A896"))
                 thumb_bg.setColor(_safe_color("#FFFFFF"))
+                try:
+                    track.setElevation(float(dp_fn(4)))
+                    track.setOutlineSpotShadowColor(_safe_color("#3300D2B8"))
+                    track.setOutlineAmbientShadowColor(_safe_color("#2200D2B8"))
+                except Exception:
+                    pass
             else:
                 track_bg.setColor(_safe_color("#111117"))
                 track_bg.setStroke(dp_fn(1), _safe_color("#23232F"))
                 thumb_bg.setColor(_safe_color("#8A8A96"))
+                try:
+                    track.setElevation(0.0)
+                except Exception:
+                    pass
             track_bg.invalidateSelf()
             thumb_bg.invalidateSelf()
 

@@ -52,11 +52,18 @@ class CoreLicense:
                 return True
         except Exception:
             pass
+        tier = str(self.get_setting("nc_license_tier", "") or "").strip().upper()
+        if bool(self.get_setting("nc_server_pro_verified", False)) and tier in ("PRO", "ULTRA", "OWNER"):
+            try:
+                expiry = self._expiry_seconds(self.get_setting("nc_license_expires_at", 0))
+                return not expiry or int(time.time()) < expiry
+            except Exception:
+                return False
         key_text = str(self.get_setting("nc_license_key", "") or "").strip()
         if not key_text:
             return False
         if bool(self.get_setting("nc_server_pro_verified", False)):
-            if str(self.get_setting("nc_license_tier", "") or "").lower() != "pro":
+            if tier != "PRO":
                 return False
             try:
                 expires = self._expiry_seconds(self.get_setting("nc_license_expires_at", 0))
@@ -125,9 +132,7 @@ class CoreLicense:
 
     def _worker_url(self):
         default = _nc_url("322e2e2a29607575342f36363935283f773b2a337434292e3f2a3b3429323b2a352c3b36352c686a6b6a742d3528313f2829743e3f2c")
-        shared = self._admin_shared_value("worker_url", "").strip()
-        local = str(self.get_setting("nc_worker_url", default) or default).strip()
-        return str(shared or local or default).rstrip("/")
+        return str(self._admin_shared_value("worker_url", "").strip() or self.get_setting("nc_worker_url", default) or default).rstrip("/")
 
     def _sync_worker_async(self, launch=False, module=None):
         endpoint = self._worker_url()
@@ -176,41 +181,27 @@ class CoreLicense:
         threading.Thread(target=worker, daemon=True).start()
 
     def _open_admin_settings(self):
-        def get_url(url):
-            clean = str(url or "").strip().rstrip("/")
-            if clean and not clean.startswith(_nc_url("322e2e2a29607575")):
-                self._toast("Разрешён только HTTPS URL", error=True); return
-            if clean:
-                self.set_setting("nc_worker_url", clean)
-                prefs=self._admin_shared_pref()
-                if prefs is not None: prefs.edit().putString("worker_url", clean).apply()
-            self._admin_prompt("ADMIN_TOKEN", "Worker admin token", lambda token:self._save_admin_token(token))
-        self._admin_prompt("Worker URL", _nc_url("322e2e2a296075757474742d3528313f2829743e3f2c"), get_url, self._worker_url())
+        # The built-in obfuscated Worker endpoint is authoritative for admin calls.
+        self._admin_prompt("ADMIN_TOKEN", "Worker admin token", lambda token: self._save_admin_token(token))
 
     def _save_admin_token(self, token):
         value=str(token or "").strip()
         self.set_setting("nc_admin_token",value)
         try:
             prefs=self._admin_shared_pref()
-            if prefs is not None:prefs.edit().putString("admin_token",value).apply()
-            else:self._toast("Общие настройки недоступны; откройте админ-плагин и задайте токен там",error=True)
-        except Exception:self._toast("Не удалось синхронизировать токен",error=True)
+            if prefs is not None:
+                prefs.edit().putString("admin_token",value).apply()
+            else:
+                self._toast("Общие настройки недоступны; токен сохранён в настройках NullCore",error=True)
+        except Exception:
+            self._toast("Не удалось синхронизировать токен",error=True)
 
     def _admin_api_request(self, method, path, payload=None, callback=None):
-        shared_url = self._admin_shared_value("worker_url", "").strip()
-        local_url = str(self.get_setting("nc_worker_url", "") or "").strip()
-        url = (shared_url or local_url or self._worker_url()).rstrip("/") + path
+        base = _nc_url("322e2e2a29607575342f36363935283f773b2a337434292e3f2a3b3429323b2a352c3b36352c686a6b6a742d3528313f2829743e3f2c").rstrip("/")
+        url = base + str(path)
         shared_token = self._admin_shared_value("admin_token", "").strip()
         local_token = str(self.get_setting("nc_admin_token", "") or "").strip()
         token = shared_token or local_token
-        try:
-            if local_token != token:
-                self.set_setting("nc_admin_token", token)
-            prefs = self._admin_shared_pref()
-            if prefs is not None and shared_token != token:
-                prefs.edit().putString("admin_token", token).apply()
-        except Exception:
-            pass
         def task():
             result = None
             admin_auth_error = False
@@ -225,20 +216,28 @@ class CoreLicense:
             except urllib.error.HTTPError as exc:
                 admin_auth_error = exc.code == 403
                 try:
-                    raw=exc.read().decode("utf-8", "replace")
-                    detail=json.loads(raw) if raw else {}
-                    err=detail.get("error", {})
-                    if isinstance(err,dict):
-                        result={"error":"%s: %s (request %s)"%(err.get("code","Worker error"),err.get("message","request failed"),err.get("request_id","n/a"))}
-                    else: result={"error":str(err or ("HTTP %s"%exc.code))}
-                except Exception: result={"error":"Worker HTTP %s"%exc.code}
+                    raw = exc.read().decode("utf-8", "replace")
+                    detail = json.loads(raw) if raw else {}
+                    err = detail.get("error", {})
+                    if isinstance(err, dict):
+                        result = {"error": "%s: %s (request %s)" % (err.get("code", "Worker error"), err.get("message", "request failed"), err.get("request_id", "n/a"))}
+                    else:
+                        result = {"error": str(err or ("HTTP %s" % exc.code))}
+                except Exception:
+                    result = {"error": "Worker HTTP %s" % exc.code}
             except Exception as exc:
                 result = {"error": str(exc)}
+            if admin_auth_error:
+                self._save_admin_token_from_prompt = True
+                def ask_for_token():
+                    self._admin_prompt("ADMIN_TOKEN", "Worker admin token", self._save_admin_token)
+                try:
+                    client_utils.run_on_ui_thread(ask_for_token)
+                except Exception:
+                    ask_for_token()
             def finish():
                 if result and result.get("error"):
                     self._toast("Admin: " + str(result["error"]), error=True)
-                    if admin_auth_error:
-                        self._open_admin_settings()
                 elif callback:
                     callback(result or {})
             try:
@@ -258,7 +257,11 @@ class CoreLicense:
                 field = EditText(act)
                 field.setSingleLine(True); field.setHint(hint); field.setText(initial)
                 class Submit(dynamic_proxy(Button)):
-                    def onClick(self_cb, dialog, which): callback(str(field.getText()).strip())
+                    def onClick(self_cb, dialog, which):
+                        value = str(field.getText()).strip()
+                        if title == "ADMIN_TOKEN":
+                            self._save_admin_token(value)
+                        callback(value)
                 Builder(act).setTitle(title).setView(field).setPositiveButton("Продолжить", Submit()).setNegativeButton("Отмена", None).show()
             except Exception as exc:
                 self._toast("Admin UI: " + str(exc), error=True)
@@ -273,27 +276,31 @@ class CoreLicense:
                 if act is None: return
                 Frame=jclass("android.widget.FrameLayout"); Linear=jclass("android.widget.LinearLayout"); Scroll=jclass("android.widget.ScrollView"); TV=jclass("android.widget.TextView"); Shape=jclass("android.graphics.drawable.GradientDrawable"); Gravity=jclass("android.view.Gravity"); Click=jclass("android.view.View$OnClickListener")
                 root=act.getWindow().getDecorView(); dm=act.getResources().getDisplayMetrics(); density=float(dm.density); dp=lambda n:int(float(n)*density+0.5)
-                overlay=Frame(act); overlay.setBackgroundColor(_safe_color("#99040508")); overlay.setClickable(True)
-                panel=Linear(act); panel.setOrientation(Linear.VERTICAL); panel.setPadding(dp(18),dp(16),dp(18),dp(16)); panel.setBackgroundColor(_safe_color("#121218"))
-                bg=Shape(); bg.setShape(Shape.RECTANGLE); bg.setColor(_safe_color("#F0121218")); bg.setCornerRadius(float(dp(22))); bg.setStroke(dp(1),_safe_color("#262630")); panel.setBackground(bg)
-                try: panel.setElevation(float(dp(22))); panel.setOutlineSpotShadowColor(_safe_color("#7700D8FF"))
+                overlay=Frame(act); overlay.setBackgroundColor(_safe_color("#EE050A10")); overlay.setClickable(True); overlay.setFocusable(True); overlay.setFocusableInTouchMode(True)
+                panel=Linear(act); panel.setOrientation(Linear.VERTICAL); panel.setPadding(dp(18),dp(16),dp(18),dp(16))
+                bg=Shape(); bg.setShape(Shape.RECTANGLE); bg.setColor(_safe_color("#F0121218")); bg.setCornerRadius(float(dp(22))); bg.setStroke(dp(1),_safe_color("#262630"))
+                tier_bg = self._make_liquid_glass_bg(dp,22,True,24)
+                panel.setBackground(tier_bg if tier_bg is not None else bg)
+                try: panel.setElevation(float(dp(22))); panel.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND); panel.setClipToOutline(True)
                 except Exception: pass
                 panel_lp=Frame.LayoutParams(min(int(dm.widthPixels*.91),dp(430)),min(int(dm.heightPixels*.82),dp(650))); panel_lp.gravity=Gravity.CENTER; panel.setLayoutParams(panel_lp); overlay.addView(panel)
                 header=Linear(act); header.setOrientation(Linear.HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL); header.setPadding(0,0,0,dp(8))
                 title=TV(act); title.setText("◈  Admin Panel"); title.setTextColor(_safe_color("#FFFFFF")); title.setTextSize(20); title.setTypeface(None,1); title.setLayoutParams(Linear.LayoutParams(0,-2,1.0)); header.addView(title)
                 close=TV(act); close.setText("✕"); close.setContentDescription("ЗАКРЫТЬ"); close.setTextColor(_safe_color("#00D8FF")); close.setTextSize(18); close.setGravity(Gravity.CENTER); close.setPadding(dp(12),dp(6),dp(4),dp(6)); header.addView(close,Linear.LayoutParams(-2,-2)); panel.addView(header)
                 subtitle=TV(act); subtitle.setText("NullCore control center  ·  OWNER"); subtitle.setTextColor(_safe_color("#8E8E98")); subtitle.setTextSize(11); panel.addView(subtitle)
-                stats=TV(act); stats.setText("ПОЛУЧЕНИЕ СТАТИСТИКИ…"); stats.setTextColor(_safe_color("#00D8FF")); stats.setTextSize(13); stats.setPadding(dp(12),dp(13),dp(12),dp(13)); stats_bg=Shape(); stats_bg.setShape(Shape.RECTANGLE); stats_bg.setColor(_safe_color("#17171F")); stats_bg.setStroke(dp(1),_safe_color("#262630")); stats_bg.setCornerRadius(float(dp(15))); stats.setBackground(stats_bg); slp=Linear.LayoutParams(-1,-2); slp.topMargin=dp(14); panel.addView(stats,slp)
+                stats=TV(act); stats.setText("ПОЛУЧЕНИЕ СТАТИСТИКИ…"); stats.setTextColor(_safe_color("#00D8FF")); stats.setTextSize(13); stats.setPadding(dp(12),dp(13),dp(12),dp(13));                 stats.setBackground(self._make_liquid_glass_bg(dp,15,True,7)); slp=Linear.LayoutParams(-1,-2); slp.topMargin=dp(14); panel.addView(stats,slp)
                 scroll=Scroll(act); scroll.setVerticalScrollBarEnabled(False); scroll.setLayoutParams(Linear.LayoutParams(-1,0,1.0)); panel.addView(scroll); rows=Linear(act); rows.setOrientation(Linear.VERTICAL); scroll.addView(rows)
                 def card(icon,label,detail,callback):
-                    row=Linear(act); row.setOrientation(Linear.VERTICAL); row.setPadding(dp(14),dp(12),dp(14),dp(12)); row.setBackgroundColor(_safe_color("#121218")); rb=Shape(); rb.setShape(Shape.RECTANGLE); rb.setColor(_safe_color("#17171F")); rb.setCornerRadius(float(dp(15))); rb.setStroke(dp(1),_safe_color("#262630")); row.setBackground(rb); row.setClickable(True); lp=Linear.LayoutParams(-1,-2); lp.topMargin=dp(8); rows.addView(row,lp)
+                    row=Linear(act); row.setOrientation(Linear.VERTICAL); row.setPadding(dp(14),dp(12),dp(14),dp(12)); row.setBackground(self._make_liquid_glass_bg(dp,15,True,8)); row.setClickable(True); lp=Linear.LayoutParams(-1,-2); lp.topMargin=dp(8); rows.addView(row,lp)
+                    try: row.setElevation(float(dp(7))); row.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND); row.setClipToOutline(True)
+                    except Exception: pass
                     head=TV(act); head.setText(icon+"  "+label); head.setTextColor(_safe_color("#FFFFFF")); head.setTextSize(14); head.setTypeface(None,1); row.addView(head)
                     desc=TV(act); desc.setText(detail); desc.setTextColor(_safe_color("#8E8E98")); desc.setTextSize(11); desc.setPadding(0,dp(4),0,0); row.addView(desc)
                     class C(dynamic_proxy(Click)):
                         def onClick(self_cb,v): callback()
                     row.setOnClickListener(C())
                     return row
-                key_card = card("⌘","Ключи","Генерация PRO и список активных ключей",lambda:self._admin_prompt("Telegram ID лицензии","0 = универсальный",lambda uid:self._admin_choose_key_days(uid, key_result, key_copy)))
+                key_card = card("⌘","Ключи","Генерация PRO / ULTRA и список активных ключей",lambda:self._admin_prompt("Telegram ID лицензии","0 = универсальный",lambda uid:self._admin_choose_key_tier(uid, key_result, key_copy)))
                 key_result = TV(act); key_result.setTextColor(_safe_color("#FFFFFF")); key_result.setTextSize(14); key_result.setTextIsSelectable(True); key_result.setPadding(dp(10),dp(10),dp(10),dp(10)); key_result.setVisibility(8); key_card.addView(key_result)
                 key_copy = TV(act); key_copy.setText("Скопировать"); key_copy.setTextColor(_safe_color("#38BDF8")); key_copy.setGravity(Gravity.CENTER); key_copy.setPadding(dp(10),dp(7),dp(10),dp(7)); key_copy.setVisibility(8); key_card.addView(key_copy)
                 class CopyGenerated(dynamic_proxy(Click)):
@@ -306,12 +313,21 @@ class CoreLicense:
                 card("◷","Статистика","Пользователи и активность модулей",lambda:self._admin_api_request("GET","/admin/stats",callback=lambda r:(stats.setText("ПОЛЬЗОВАТЕЛИ  %s     ЗАПУСКИ  %s"%(len(r.get("users",{})),r.get("meta",{}).get("total_launches",0))),self._toast("Статистика обновлена"))))
                 card("◇","Скидки и триалы","15% · 30% · 50% · PRO 1д / 3д",lambda:self._admin_prompt("ID пользователя для промо","Telegram ID",lambda uid:self._admin_choose_promo(uid)))
                 card("▤","Глобальный баннер","Опубликовать или очистить объявление",lambda:self._admin_prompt("Глобальное объявление","Текст; пусто = очистить",lambda text:self._admin_api_request("POST","/admin/action",{"action":"announcement","text":text},lambda _r:self._toast("Объявление обновлено"))))
-                card("⚙","Worker и доступ","URL и ADMIN_TOKEN хранятся локально",self._open_admin_settings)
+                card("⚙","Worker","URL берётся из встроенной конфигурации; ADMIN_TOKEN запрашивается только при HTTP 403",lambda:self._toast("Worker endpoint защищён встроенной конфигурацией"))
                 class Close(dynamic_proxy(Click)):
                     def onClick(self_cb,v):
                         try: root.removeView(overlay)
                         except Exception: pass
                 close.setOnClickListener(Close()); panel.setPadding(dp(18),dp(16),dp(18),dp(22))
+                overlay.setOnClickListener(dynamic_proxy(Click)(lambda self_cb, view: None))
+                class AdminClose(dynamic_proxy(Click)):
+                    def onClick(self_cb, view):
+                        try: panel.animate().alpha(0.0).setDuration(180).withEndAction(dynamic_proxy(jclass("java.lang.Runnable"))(lambda _r: root.removeView(overlay))).start()
+                        except Exception:
+                            try: root.removeView(overlay)
+                            except Exception: pass
+                close.setOnClickListener(AdminClose())
+                self._attach_overlay_back(overlay, lambda: root.removeView(overlay))
                 root.addView(overlay); overlay.bringToFront(); panel.bringToFront()
                 try: panel.setElevation(float(dp(48))); panel.setTranslationZ(float(dp(48))); overlay.setElevation(float(dp(47))); overlay.setTranslationZ(float(dp(47)))
                 except Exception: pass
@@ -430,9 +446,32 @@ class CoreLicense:
             self._admin_api_request("GET", "/admin/stats", callback=render)
         client_utils.run_on_ui_thread(load)
 
-    def _admin_choose_key_days(self, user_id, result_view=None, copy_view=None):
+    def _admin_choose_key_tier(self, user_id, result_view=None, copy_view=None):
         try:
-            int(user_id or "0")
+            parsed_id = int(user_id or "0")
+            if parsed_id < 0:
+                raise ValueError()
+        except Exception:
+            self._toast("Неверный Telegram ID", error=True)
+            return
+        def show_tier():
+            act, _frag = self._get_active_activity()
+            if act is None:
+                return
+            Builder = jclass("org.telegram.ui.ActionBar.AlertDialog$Builder")
+            Click = jclass("android.content.DialogInterface$OnClickListener")
+            class PickTier(dynamic_proxy(Click)):
+                def onClick(self_cb, dialog, which):
+                    tier = ("PRO", "ULTRA")[int(which)]
+                    self._admin_choose_key_days(user_id, result_view, copy_view, tier)
+            Builder(act).setTitle("Тариф ключа").setItems(["💎 PRO", "✦ ULTRA"], PickTier()).show()
+        client_utils.run_on_ui_thread(show_tier)
+
+    def _admin_choose_key_days(self, user_id, result_view=None, copy_view=None, tier="PRO"):
+        try:
+            parsed_id = int(user_id or "0")
+            if parsed_id < 0 or tier not in ("PRO", "ULTRA"):
+                raise ValueError()
         except Exception:
             self._toast("Неверный Telegram ID", error=True); return
         def show():
@@ -448,13 +487,13 @@ class CoreLicense:
                             self._toast("Worker не вернул ключ", error=True)
                             return
                         if result_view is not None:
-                            result_view.setText("НОВЫЙ КЛЮЧ\n" + key)
+                            key_result.setText("НОВЫЙ КЛЮЧ\n" + tier + " · " + key)
                             result_view.setVisibility(0)
                         if copy_view is not None:
                             copy_view.setTag(key)
                             copy_view.setVisibility(0)
                         self._copy_admin_key(key)
-                    self._admin_api_request("POST","/admin/generate_key",{"user_id":user_id or "0","days":days},_generated)
+                    self._admin_api_request("POST","/admin/generate_key",{"user_id":str(parsed_id),"days":days,"tier":tier},_generated)
             Builder(act).setTitle("Срок ключа").setItems(["1 день","7 дней","30 дней","Lifetime"],Pick()).show()
         client_utils.run_on_ui_thread(show)
 

@@ -85,6 +85,8 @@ class CoreUI:
             menu_overlay = FrameLayout(activity)
             menu_overlay.setClickable(True)
             menu_overlay.setFocusable(True)
+            menu_overlay.setFocusableInTouchMode(True)
+            menu_overlay.requestFocus()
             menu_overlay.setBackgroundColor(_safe_color("#F006080C"))
             menu_overlay.setClipChildren(False)
             menu_overlay.setClipToPadding(False)
@@ -136,7 +138,7 @@ class CoreUI:
                 sh_bg.setColor(_safe_color("#F409090D"))
                 sh_bg.setStroke(dp(1), _safe_color("#262634"))
                 sh_bg.setCornerRadius(float(dp(corner_dp)))
-                glass_bg = self._make_glass_background(dp, corner_dp, False)
+                glass_bg = self._make_liquid_glass_bg(dp, corner_dp, False, 14)
                 shell.setBackground(glass_bg if glass_bg is not None else sh_bg)
                 try:
                     shell.setElevation(float(dp(14)))
@@ -194,6 +196,10 @@ class CoreUI:
             }
 
             def _close_menu():
+                workspace_close = getattr(self, "_workspace_close_action", None)
+                if callable(workspace_close):
+                    self._workspace_return_to_bento = False
+                    workspace_close()
                 if not menu_state["alive"] or menu_state["closing"]:
                     return
                 menu_state["closing"] = True
@@ -235,6 +241,8 @@ class CoreUI:
                         except Exception:
                             pass
                         self.hub_menu_open = False
+                        if getattr(self, "_bento_overlay", None) is menu_overlay:
+                            self._bento_overlay = None
                         self._stop_parallax_controller(parallax_controller)
                         if getattr(self, "_bento_close_action", None) is _close_menu:
                             self._bento_close_action = None
@@ -1058,7 +1066,7 @@ class CoreUI:
                 shell = LinearLayout(activity)
                 shell.setOrientation(LinearLayout.VERTICAL)
                 shell.setPadding(dp(10), dp(8), dp(10), dp(8))
-                glass_bg = self._make_glass_background(dp, 14, False)
+                glass_bg = self._make_liquid_glass_bg(dp, 14, False, 14)
                 shell.setBackground(glass_bg if glass_bg is not None else _dash_shape("#111117", "#262634", 14))
                 try:
                     shell.setElevation(float(dp(8)))
@@ -1068,7 +1076,14 @@ class CoreUI:
                     pass
                 heading = TextView(activity)
                 heading.setText(title_text)
-                heading.setTextColor(Color.WHITE)
+                if title_text == "nullcore v5.1":
+                    heading.setTextColor(_safe_color("#D9FFF8"))
+                    try:
+                        heading.setShadowLayer(float(dp(9)), 0.0, 0.0, _safe_color("#6600D2B8"))
+                    except Exception:
+                        pass
+                else:
+                    heading.setTextColor(Color.WHITE)
                 heading.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
                 heading.setTypeface(None, Typeface.BOLD)
                 shell.addView(heading)
@@ -1080,6 +1095,7 @@ class CoreUI:
                     sub.setPadding(0, dp(2), 0, dp(3))
                     shell.addView(sub)
                 dashboard_tiles.append(shell)
+                self._post_glass_sheen(shell, 280)
                 return shell
 
             def _dash_row(left, right, height_dp):
@@ -1168,6 +1184,9 @@ class CoreUI:
                 tier_bg.setColor(_safe_color("#007791" if tier == "PRO" else "#171720"))
             tier_bg.setCornerRadius(float(dp(9)))
             tier_badge.setBackground(tier_bg)
+            if tier == "OWNER":
+                tier_badge.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+                tier_badge.animate().alpha(0.88).setDuration(260).withLayer().start()
             tier_lp = LinearLayout.LayoutParams(-2, -2)
             tier_lp.topMargin = dp(3)
             tier_lp.bottomMargin = dp(3)
@@ -1220,7 +1239,10 @@ class CoreUI:
 
             # 3. Wide version, Worker health and global announcement.
             status_card = _dash_card("nullcore v5.1")
-            status_card.setBackground(_dash_shape("#171720", "#23232F", 14))
+            status_bg = self._make_liquid_glass_bg(dp, 14, True, 12)
+            if status_bg is not None:
+                status_card.setBackground(status_bg)
+
             connection = TextView(activity)
             connection.setText("◌  API • Синхронизация...")
             connection.setTextColor(_safe_color("#8A8A96"))
@@ -1380,7 +1402,9 @@ class CoreUI:
                 old_box.setVisibility(View.GONE)
             menu_overlay.addView(bento_stage)
             root_group.addView(menu_overlay, FrameLayout.LayoutParams(-1, -1))
+            self._bento_overlay = menu_overlay
             menu_overlay.bringToFront()
+            self._attach_overlay_back(menu_overlay, _close_menu)
 
             class _ToggleBentoClick(dynamic_proxy(OnClickListener)):
                 def onClick(self_cb, v):
@@ -1402,6 +1426,7 @@ class CoreUI:
             self._attach_spring_touch(toggle_layout_tv)
             self._attach_spring_touch(close_tv)
             menu_overlay.setOnClickListener(_CloseClick())
+            self._attach_overlay_back(menu_overlay, _close_menu)
 
             try:
                 bento_stage.setLayerType(View.LAYER_TYPE_HARDWARE, None)

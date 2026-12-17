@@ -815,6 +815,8 @@ class CoreWorkspace:
             overlay = Frame(act)
             overlay.setClickable(True)
             overlay.setFocusable(True)
+            overlay.setFocusableInTouchMode(True)
+            overlay.requestFocus()
             overlay.setBackgroundColor(_safe_color("#F006080C"))
             overlay.setClipChildren(False)
             overlay.setClipToPadding(False)
@@ -824,15 +826,19 @@ class CoreWorkspace:
                 overlay.setTranslationZ(float(dp(44)))
             except Exception:
                 pass
+            self._workspace_return_to_bento = bool(self.hub_menu_open)
+            self._bento_overlay = getattr(self, "_bento_overlay", None)
+            bento_overlay = self._bento_overlay if self._workspace_return_to_bento else None
+            self._bento_close_action = getattr(self, "_bento_close_action", None)
+            if bento_overlay is not None:
+                bento_overlay.setClickable(False)
+                bento_overlay.setFocusable(False)
             root.addView(overlay, Frame.LayoutParams(-1, -1))
             overlay.bringToFront()
-            if self.hub_menu_open:
-                close_bento = getattr(self, "_bento_close_action", None)
-                if callable(close_bento):
-                    try:
-                        close_bento()
-                    except Exception:
-                        pass
+            # Bento remains mounted underneath Workspace, preserving its state.
+            if self._workspace_return_to_bento:
+                overlay.setContentDescription("Module Workspace")
+
 
             modules = [
                 ("trololo", "Trololo", "trololo"),
@@ -1036,10 +1042,10 @@ class CoreWorkspace:
                 shell = Frame(act)
                 shell_bg = Shape()
                 shell_bg.setShape(Shape.RECTANGLE)
-                shell_bg.setColor(_safe_color("#FF111117"))
+                shell_bg.setColor(_safe_color("#9C10151F"))
                 shell_bg.setCornerRadius(float(dp(15)))
-                shell_bg.setStroke(dp(1), _safe_color("#262634"))
-                glass_bg = self._make_glass_background(dp, 15, True)
+                shell_bg.setStroke(dp(1), _safe_color("#52FFFFFF"))
+                glass_bg = self._make_liquid_glass_bg(dp, 15, True, 18)
                 shell.setBackground(glass_bg if glass_bg is not None else shell_bg)
                 shell_glow = self._attach_breathing_stroke(shell, shell.getBackground(), dp, 1900)
                 shell.setClipToOutline(True)
@@ -1409,27 +1415,49 @@ class CoreWorkspace:
                 tab.setOnClickListener(_make_open_tab(module_id, label, cloud_id))
                 self._attach_spring_touch(tab)
 
+            closing = [False]
+            def _close_workspace(return_to_bento=None):
+                if closing[0]:
+                    return
+                if return_to_bento is not None:
+                    self._workspace_return_to_bento = bool(return_to_bento)
+                closing[0] = True
+                for module_id, item in list(windows.items()):
+                    _save_geometry(module_id, item["view"])
+                _save_workspace_state()
+                self._stop_parallax_controller(parallax_controller)
+                class RemoveWorkspace(dynamic_proxy(jclass("java.lang.Runnable"))):
+                    def run(self_cb):
+                        try:
+                            root.removeView(overlay)
+                        finally:
+                            self._workspace_close_action = None
+                            should_return = bool(getattr(self, "_workspace_return_to_bento", False))
+                            self._workspace_return_to_bento = False
+                            if should_return:
+                                act_now, _frag_now = self._get_active_activity()
+                                if act_now is not None:
+                                    bento_overlay_now = getattr(self, "_bento_overlay", None)
+                                    if bento_overlay_now is not None:
+                                        bento_overlay_now.setClickable(True)
+                                        bento_overlay_now.setFocusable(True)
+                                        bento_overlay_now.setFocusableInTouchMode(True)
+                                        bento_overlay_now.requestFocus()
+                                        bento_overlay_now.bringToFront()
+                                    else:
+                                        self._open_bento_hub_menu(act_now)
+                overlay.animate().alpha(0.0).setDuration(200).withLayer().withEndAction(RemoveWorkspace()).start()
+            self._workspace_close_action = _close_workspace
             class CloseWorkspace(dynamic_proxy(Click)):
                 def onClick(self_cb, view):
-                    for module_id, item in list(windows.items()):
-                        _save_geometry(module_id, item["view"])
-                    _save_workspace_state()
-                    self._stop_parallax_controller(parallax_controller)
-                    for window_item in list(windows.values()):
-                        try:
-                            pulse = window_item.get("pulse")
-                            if pulse is not None:
-                                pulse.cancel()
-                        except Exception:
-                            pass
-                    try:
-                        root.removeView(overlay)
-                    except Exception:
-                        pass
+                    _close_workspace(self._workspace_return_to_bento)
             close.setOnClickListener(CloseWorkspace())
             self._attach_spring_touch(close)
+            self._attach_overlay_back(overlay, lambda: _close_workspace(self._workspace_return_to_bento))
             top.bringToFront()
             dock_scroll.bringToFront()
+            if self._workspace_return_to_bento and bento_overlay is not None:
+                self._post_glass_sheen(dock_scroll, 240)
             restore_order = saved_z_order + [mid for mid in saved_open_ids if mid not in saved_z_order]
             for restore_id in restore_order:
                 for module_id, label, cloud_id in modules:

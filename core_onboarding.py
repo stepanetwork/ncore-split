@@ -21,27 +21,16 @@ class CoreOnboarding:
     def _is_on_home_screen(self, frag):
         if frag is None:
             return False
-        cls_name = str(frag.getClass().getName()).lower()
-
-        blocked = ("plugin", "setting", "chatactivity", "preferences", "theme", "privacy")
-        if any(b in cls_name for b in blocked):
-            return False
-
-        if "dialogs" in cls_name or "maintabs" in cls_name:
-            return True
-        if hasattr(frag, "dialogsAdapter") or hasattr(frag, "dialogsListView") or hasattr(frag, "getDialogsArray"):
-            return True
-
         try:
-            parent_layout = frag.getParentLayout() if hasattr(frag, "getParentLayout") else None
-            if parent_layout is not None and hasattr(parent_layout, "getFragmentStack"):
-                stack = parent_layout.getFragmentStack()
-                if stack is not None and int(stack.size()) <= 1:
-                    return True
+            cls_name = str(frag.getClass().getName()).lower()
         except Exception:
-            pass
-
-        return False
+            return False
+        # Do not infer the chat list from a shallow fragment stack: onboarding may
+        # only start once Telegram's actual dialogs/main-tabs screen is visible.
+        blocked = ("chatactivity", "plugin", "setting", "preferences", "theme", "privacy")
+        if any(blocked_name in cls_name for blocked_name in blocked):
+            return False
+        return "dialogsactivity" in cls_name or "maintabsactivity" in cls_name or "dialogsactivity" in cls_name.split("$")[-1]
 
     def _get_active_activity(self):
         try:
@@ -63,24 +52,50 @@ class CoreOnboarding:
             pass
         return None, None
 
-    def _check_home_screen_onboarding(self):
-        if time.time() - self.boot_time < 1.5:
-            return
-        if self.onboarding_showing or time.time() < self.onboarding_cooldown:
-            return
-        if bool(self.get_setting("nc_onboarding_done_v13", False)):
-            return
-
+    def _schedule_onboarding(self, activity, manual=False):
+        """Wait for the dialogs screen to settle; recheck visibility on the UI thread."""
+        if getattr(self, "_wizard_pending", False) or self.onboarding_showing:
+            return False
+        self._wizard_pending = True
+        def schedule():
+            try:
+                root = activity.getWindow().getDecorView()
+                class OpenWizard(dynamic_proxy(jclass("java.lang.Runnable"))):
+                    def run(self_cb):
+                        self._wizard_pending = False
+                        if not self.running or self.onboarding_showing:
+                            return
+                        act, frag = self._get_active_activity()
+                        if act is None:
+                            return
+                        if not self._is_on_home_screen(frag):
+                            if manual:
+                                self._toast("Откройте список чатов, затем повторите .ncsetup", error=True)
+                            return
+                        if not manual and bool(self.get_setting("nc_onboarding_done_v13", False)):
+                            return
+                        self.onboarding_showing = True
+                        self._start_neon_wizard(act)
+                root.postDelayed(OpenWizard(), 600)
+            except Exception:
+                self._wizard_pending = False
         try:
-            act, frag = self._get_active_activity()
-            if act is None or frag is None:
-                return
-            if not self._is_on_home_screen(frag):
-                return
+            client_utils.run_on_ui_thread(schedule)
+        except Exception:
+            self._wizard_pending = False
+            return False
+        return True
 
-            self.onboarding_showing = True
-            self.onboarding_cooldown = time.time() + 10.0
-            client_utils.run_on_ui_thread(lambda: self._start_neon_wizard(act))
+    def _check_home_screen_onboarding(self):
+        try:
+            if time.time() - self.boot_time < 1.5:
+                return
+            if bool(self.get_setting("nc_onboarding_done_v13", False)) or self.onboarding_showing or time.time() < self.onboarding_cooldown:
+                return
+            act, frag = self._get_active_activity()
+            if act is None or not self._is_on_home_screen(frag):
+                return
+            self._schedule_onboarding(act, manual=False)
         except Exception:
             self.onboarding_showing = False
             self.onboarding_cooldown = time.time() + 15.0
@@ -197,6 +212,8 @@ class CoreOnboarding:
             overlay = FrameLayout(activity)
             overlay.setClickable(True)
             overlay.setFocusable(True)
+            overlay.setFocusableInTouchMode(True)
+            overlay.requestFocus()
             overlay.setBackgroundColor(_safe_color("#F708080C"))
             overlay.setAlpha(0.0)
             overlay.setClipChildren(False)
@@ -210,6 +227,7 @@ class CoreOnboarding:
                 pass
             root_group.addView(overlay, FrameLayout.LayoutParams(-1, -1))
             overlay.bringToFront()
+            self._onboarding_overlay = overlay
 
             edge_views = []
             edge_depth = dp(54)
@@ -330,9 +348,7 @@ class CoreOnboarding:
             ring_cutout = View(activity)
             cutout_bg = GradientDrawable()
             cutout_bg.setShape(GradientDrawable.RECTANGLE)
-            cutout_bg.setColor(_safe_color("#111117"))
-            cutout_bg.setCornerRadius(float(dp(19)))
-            ring_cutout.setBackground(cutout_bg)
+            ring_cutout.setBackground(self._make_liquid_glass_bg(dp, 19, False, 4))
             ring_cutout.setLayoutParams(FrameLayout.LayoutParams(-1, -1))
             ring_cutout.setAlpha(0.0)
             glow_outer.addView(ring_cutout)
@@ -352,7 +368,7 @@ class CoreOnboarding:
             ]))
             card_inner_bg.setStroke(dp(1), _safe_color("#262634"))
             card_inner_bg.setCornerRadius(float(dp(19)))
-            card_holder.setBackground(card_inner_bg)
+            card_holder.setBackground(self._make_liquid_glass_bg(dp, 19, False, 8))
             try:
                 card_holder.setElevation(float(dp(8)))
                 card_holder.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND)
@@ -588,6 +604,17 @@ class CoreOnboarding:
             step1_layout.addView(btn_next)
             animated_step1_views.append(btn_next)
 
+            btn_existing = TextView(activity)
+            btn_existing.setText("🔑 У меня уже есть подписка")
+            btn_existing.setTextColor(_safe_color("#EAF7F5"))
+            btn_existing.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5)
+            btn_existing.setGravity(Gravity.CENTER)
+            btn_existing.setBackground(self._make_liquid_glass_bg(dp, 13, True, 6))
+            existing_lp = LinearLayout.LayoutParams(-1, dp(40))
+            existing_lp.topMargin = dp(7)
+            step1_layout.addView(btn_existing, existing_lp)
+            animated_step1_views.append(btn_existing)
+
             for v_item in animated_step1_views:
                 v_item.setAlpha(0.0)
                 v_item.setTranslationY(float(dp(18)))
@@ -628,7 +655,7 @@ class CoreOnboarding:
                 tier_bg.setColor(_safe_color("#111117"))
                 tier_bg.setStroke(dp(1), _safe_color("#23232F"))
                 tier_bg.setCornerRadius(float(dp(12)))
-                tier.setBackground(tier_bg)
+                tier.setBackground(self._make_liquid_glass_bg(dp, 12, True, 6))
                 title = TextView(activity)
                 title.setText(label)
                 title.setTextColor(_safe_color(accent))
@@ -643,10 +670,14 @@ class CoreOnboarding:
                 return tier
             lite_card = _tier_card("LITE", "Базовые модули", "#8A8A96")
             pro_card = _tier_card("PRO", "Все функции и модули", "#00A896")
+            ultra_card = _tier_card("ULTRA", "Максимум возможностей", "#67E8D5")
             tier_compare.addView(lite_card, LinearLayout.LayoutParams(0, -2, 1.0))
             tier_gap = View(activity)
-            tier_compare.addView(tier_gap, LinearLayout.LayoutParams(dp(8), 1))
+            tier_compare.addView(tier_gap, LinearLayout.LayoutParams(dp(5), 1))
             tier_compare.addView(pro_card, LinearLayout.LayoutParams(0, -2, 1.0))
+            tier_gap2 = View(activity)
+            tier_compare.addView(tier_gap2, LinearLayout.LayoutParams(dp(5), 1))
+            tier_compare.addView(ultra_card, LinearLayout.LayoutParams(0, -2, 1.0))
             step2_layout.addView(tier_compare)
 
             key_input = EditText(activity)
@@ -893,7 +924,7 @@ class CoreOnboarding:
             swipe_test_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
             swipe_test_tv.setGravity(Gravity.CENTER)
             swipe_test_tv.setPadding(dp(8), dp(10), dp(8), dp(10))
-            swipe_test_tv.setBackgroundColor(_safe_color("#111117"))
+            swipe_test_tv.setBackground(self._make_liquid_glass_bg(dp, 12, True, 6))
             class _SwipeTest(dynamic_proxy(jclass("android.view.View$OnTouchListener"))):
                 def onTouch(self_cb, view, event):
                     try:
@@ -1007,7 +1038,7 @@ class CoreOnboarding:
                 showcase_bg.setColor(_safe_color("#F4111117"))
                 showcase_bg.setStroke(dp(1), _safe_color("#262634"))
                 showcase_bg.setCornerRadius(float(dp(13)))
-                showcase.setBackground(showcase_bg)
+                showcase.setBackground(self._make_liquid_glass_bg(dp, 13, True, 8))
                 showcase.setElevation(float(dp(8)))
                 showcase.setCameraDistance(float(dp(1200)))
                 showcase_lp = FrameLayout.LayoutParams(showcase_w, showcase_h)
@@ -1160,6 +1191,92 @@ class CoreOnboarding:
             anim_state["glow_anim"] = reveal_animator
             reveal_animator.start()
 
+            # Run the glass sheen on visible card content as each step enters.
+            def _play_step_sheen(step_view):
+                self._post_glass_sheen(step_view)
+
+            def _open_key_step(focus_input=False):
+                if anim_state["step2_switching"]:
+                    return
+                anim_state["step2_switching"] = True
+                step1_layout.animate().alpha(0.0).scaleX(0.92).translationX(-float(dp(36))).setDuration(220).withLayer().start()
+                overlay.postDelayed(_SwitchStep2Runnable(), 210)
+                overlay.postDelayed(lambda: _play_step_sheen(step2_layout), 260)
+                if focus_input:
+                    class _FocusKeyInput(dynamic_proxy(Runnable)):
+                        def run(self_focus):
+                            try:
+                                key_input.requestFocus()
+                                key_input.postDelayed(lambda: None, 1)
+                                imm = activity.getSystemService(jclass("android.content.Context").INPUT_METHOD_SERVICE)
+                                if imm is not None:
+                                    imm.showSoftInput(key_input, 1)
+                            except Exception:
+                                pass
+                    overlay.postDelayed(_FocusKeyInput(), 300)
+
+            class _ExistingSubscriptionClick(dynamic_proxy(OnClickListener)):
+                def onClick(self_cb, view):
+                    btn_existing.setEnabled(False)
+                    btn_existing.setAlpha(0.65)
+                    user_id = str(self._get_my_id())
+                    endpoint = str(self._worker_url() or "").rstrip("/")
+                    def _lookup():
+                        confirmed = None
+                        try:
+                            if not endpoint.startswith("https://"):
+                                raise RuntimeError("Worker URL недоступен")
+                            local_tier = str(self.get_setting("nc_license_tier", "lite") or "lite").upper()
+                            local_key = str(self.get_setting("nc_license_key", "") or "")[:128]
+                            local_expiry = self._expiry_seconds(self.get_setting("nc_license_expires_at", 0))
+                            body = json.dumps({"user_id": user_id, "launch": False, "module": "", "tier": local_tier, "expires_at": local_expiry, "active_key": local_key}).encode("utf-8")
+                            req = urllib.request.Request(endpoint + "/sync", data=body, headers={"Content-Type": "application/json", "User-Agent": "NullCore-Hub/5"}, method="POST")
+                            with urllib.request.urlopen(req, timeout=10) as response:
+                                payload = json.loads(response.read().decode("utf-8") or "{}")
+                            entitlement = payload.get("subscription", payload.get("license", payload.get("entitlement", {})))
+                            if not isinstance(entitlement, dict):
+                                entitlement = {}
+                            tier_value = str(payload.get("tier", payload.get("license_tier", payload.get("plan", entitlement.get("tier", entitlement.get("plan", ""))))) or "").upper()
+                            active = payload.get("active", payload.get("license_active", payload.get("subscription_active", payload.get("is_active", payload.get("valid", entitlement.get("active", entitlement.get("is_active", tier_value in ("PRO", "ULTRA", "OWNER"))))))))
+                            exp = self._expiry_seconds(payload.get("expires_at", payload.get("license_expires_at", entitlement.get("expires_at", entitlement.get("expires", 0)))))
+                            if tier_value in ("PRO", "ULTRA", "OWNER") and bool(active) and (not exp or int(time.time()) < exp):
+                                confirmed = {"tier": tier_value, "expires": exp, "key": str(payload.get("active_key", payload.get("key", entitlement.get("key", ""))) or "")}
+                        except Exception:
+                            confirmed = None
+                        def _finish_lookup():
+                            try:
+                                btn_existing.setEnabled(True)
+                                btn_existing.setAlpha(1.0)
+                                if confirmed:
+                                    tier_value = confirmed["tier"]
+                                    if tier_value == "OWNER":
+                                        hint_badge_tv.setText("👑 OWNER-ДОСТУП АКТИВИРОВАН")
+                                    elif tier_value == "ULTRA":
+                                        hint_badge_tv.setText("✦ ULTRA АКТИВИРОВАН")
+                                    self.set_setting("nc_license_tier", tier_value.lower())
+                                    self.set_setting("nc_server_pro_verified", True)
+                                    self.set_setting("nc_license_expires_at", confirmed["expires"])
+                                    self.set_setting("nc_onboarding_done_v13", True)
+                                    if confirmed["key"]:
+                                        self.set_setting("nc_license_key", confirmed["key"])
+                                    _go_to_gesture_hint(True, confirmed["key"], confirmed["tier"])
+                                else:
+                                    _open_key_step(True)
+                            except Exception as exc:
+                                self._toast("Проверка подписки: " + str(exc), error=True)
+                                _open_key_step(True)
+                        try:
+                            client_utils.run_on_ui_thread(_finish_lookup)
+                        except Exception:
+                            _finish_lookup()
+                    threading.Thread(target=_lookup, daemon=True).start()
+
+            btn_existing.setOnClickListener(_ExistingSubscriptionClick())
+            self._attach_spring_touch(btn_existing)
+
+            def _switch_to_step2():
+                _open_key_step(False)
+
             class _SwitchStep2Runnable(dynamic_proxy(Runnable)):
                 def run(self_r):
                     try:
@@ -1168,7 +1285,7 @@ class CoreOnboarding:
                         step2_layout.setScaleX(0.92)
                         step2_layout.setTranslationX(float(dp(36)))
                         step2_layout.setVisibility(View.VISIBLE)
-                        step2_layout.animate().alpha(1.0).scaleX(1.0).translationX(0.0).setDuration(260).start()
+                        step2_layout.animate().alpha(1.0).scaleX(1.0).translationX(0.0).setDuration(260).withLayer().start()
                     except Exception:
                         pass
 
@@ -1180,12 +1297,9 @@ class CoreOnboarding:
                         if not eula_cb.isChecked():
                             self._toast("⚠️ Примите Пользовательское соглашение!", error=True)
                             return
-                        anim_state["step2_switching"] = True
                         for m_id, cb_view in mod_checkboxes.items():
                             self.set_setting(f"mod_enable_{m_id}", bool(cb_view.isChecked()))
-
-                        step1_layout.animate().alpha(0.0).scaleX(0.92).translationX(-float(dp(36))).setDuration(260).start()
-                        overlay.postDelayed(_SwitchStep2Runnable(), 230)
+                        _open_key_step(False)
                     except Exception:
                         anim_state["step2_switching"] = False
 
@@ -1196,14 +1310,14 @@ class CoreOnboarding:
                         step3_layout.setAlpha(0.0)
                         step3_layout.setTranslationX(float(dp(36)))
                         step3_layout.setVisibility(View.VISIBLE)
-                        step3_layout.animate().alpha(1.0).translationX(0.0).setDuration(340).start()
+                        step3_layout.animate().alpha(1.0).translationX(0.0).setDuration(340).withLayer().start()
                         demo_finger.setTranslationY(float(dp(58)))
                         demo_finger.setAlpha(0.0)
                         demo_finger.animate().alpha(1.0).translationY(float(dp(10))).setStartDelay(180).setDuration(720).setInterpolator(decel_interp).start()
                     except Exception:
                         pass
 
-            def _go_to_gesture_hint(is_pro, entered_key=""):
+            def _go_to_gesture_hint(is_pro, entered_key="", verified_tier=None):
                 try:
                     if anim_state["step3_switching"]:
                         return
@@ -1220,9 +1334,15 @@ class CoreOnboarding:
                         preserved_key = str(entered_key or self.get_setting("nc_license_key", "") or "").strip()
                         if preserved_key:
                             self.set_setting("nc_license_key", preserved_key)
-                        if not owner_before_transition:
+                        if verified_tier in ("PRO", "ULTRA", "OWNER"):
+                            self.set_setting("nc_license_tier", verified_tier.lower())
+                            self.set_setting("nc_server_pro_verified", True)
+                            hint_badge_tv.setText({"OWNER": "👑 OWNER-ДОСТУП АКТИВИРОВАН", "ULTRA": "✦ ULTRA АКТИВИРОВАН", "PRO": "💎 PRO АКТИВИРОВАН"}[verified_tier])
+                        elif owner_before_transition:
+                            hint_badge_tv.setText("👑 OWNER-ДОСТУП АКТИВИРОВАН")
+                        else:
                             self.set_setting("nc_license_tier", "pro")
-                        hint_badge_tv.setText("💎 PRO АКТИВИРОВАН")
+                            hint_badge_tv.setText("💎 PRO АКТИВИРОВАН")
                     elif owner_before_transition:
                         hint_badge_tv.setText("👑 OWNER-ДОСТУП АКТИВИРОВАН")
                     else:
@@ -1261,6 +1381,8 @@ class CoreOnboarding:
                                 root_group.removeView(overlay)
                             except Exception:
                                 pass
+                            if getattr(self, "_onboarding_overlay", None) is overlay:
+                                self._onboarding_overlay = None
                             if self.gesture_zone is not None:
                                 self.gesture_zone.setVisibility(View.VISIBLE)
 
@@ -1299,6 +1421,26 @@ class CoreOnboarding:
             class _OnDoneHintClick(dynamic_proxy(OnClickListener)):
                 def onClick(self_cb, v):
                     _close_wizard_final()
+
+            def _onboarding_back():
+                self._hide_keyboard_safely(activity, key_input)
+                if step3_layout.getVisibility() == View.VISIBLE:
+                    step3_layout.setVisibility(View.GONE)
+                    step2_layout.setVisibility(View.VISIBLE)
+                    step2_layout.setAlpha(1.0)
+                    step2_layout.setTranslationX(0.0)
+                    step2_layout.setScaleX(1.0)
+                    anim_state["step3_switching"] = False
+                elif step2_layout.getVisibility() == View.VISIBLE:
+                    step2_layout.setVisibility(View.GONE)
+                    step1_layout.setVisibility(View.VISIBLE)
+                    step1_layout.setAlpha(1.0)
+                    step1_layout.setTranslationX(0.0)
+                    step1_layout.setScaleX(1.0)
+                    anim_state["step2_switching"] = False
+                else:
+                    _close_wizard_final()
+            self._attach_overlay_back(overlay, _onboarding_back)
 
             btn_next.setOnClickListener(_OnNextClick())
             self._attach_spring_touch(btn_next)
@@ -1370,19 +1512,7 @@ class CoreOnboarding:
             if self.onboarding_showing:
                 self._toast("Мастер настройки уже открыт")
                 return False
-            self.onboarding_cooldown = 0.0
-            # Keep the activated key and current PRO/OWNER tier intact on repeat setup.
-            self.set_setting("nc_onboarding_done_v13", False)
-            self.onboarding_showing = True
-            def _open_again():
-                try:
-                    self._start_neon_wizard(act)
-                except Exception as exc:
-                    self.onboarding_showing = False
-                    self._toast("Не удалось открыть мастер: " + str(exc), error=True)
-            client_utils.run_on_ui_thread(_open_again)
-            self._update_clicked_view_text(view, "✨ Мастер настройки открыт")
-            return True
+            return self._schedule_onboarding(act, manual=True)
         except Exception as exc:
             self.onboarding_showing = False
             self._toast("Не удалось открыть мастер: " + str(exc), error=True)
