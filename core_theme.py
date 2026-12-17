@@ -476,8 +476,8 @@ class CoreTheme:
 
                 sb_h = self._get_status_bar_height(act, decor_view, dp)
 
-                zone_w = max(dp(140), sw - dp(116))
-                zone_h = dp(56)
+                zone_w = sw
+                zone_h = sb_h + dp(85)
 
                 zone = View(act)
                 zone.setBackgroundColor(Color.TRANSPARENT)
@@ -485,7 +485,7 @@ class CoreTheme:
 
                 lp = FrameLayout.LayoutParams(zone_w, zone_h)
                 lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL
-                lp.topMargin = sb_h
+                lp.topMargin = 0
                 zone.setLayoutParams(lp)
 
                 try:
@@ -512,21 +512,21 @@ class CoreTheme:
                                     return True
                                 rx = float(ev.getRawX())
                                 ry = float(ev.getRawY())
-                                dx = abs(rx - g_state["sx"])
-                                dy = g_state["sy"] - ry
-                                try:
-                                    sensitivity = int(self.get_setting("nc_swipe_sensitivity", 1) or 1)
-                                except Exception:
-                                    sensitivity = 1
-                                threshold_dp = {0: 32, 1: 24, 2: 16}.get(sensitivity, 24)
-                                if dy >= float(dp(threshold_dp)) and dx < float(dp(80)):
+                                dx = rx - g_state["sx"]
+                                dy = ry - g_state["sy"]
+                                top_zone = sb_h + dp(85)
+                                if g_state["sy"] <= top_zone and dy <= -float(dp(38)) and abs(dy) > abs(dx):
                                     g_state["fired"] = True
-                                    try:
-                                        v.performHapticFeedback(0)
-                                    except Exception:
-                                        pass
+                                    try: v.performHapticFeedback(0)
+                                    except Exception: pass
                                     if not self.hub_menu_open:
                                         self._open_bento_hub_menu(act)
+                                elif g_state["sy"] <= top_zone and dx <= -float(dp(38)) and abs(dx) > abs(dy):
+                                    g_state["fired"] = True
+                                    try: v.performHapticFeedback(0)
+                                    except Exception: pass
+                                    if not self.hub_menu_open:
+                                        self._ai_open_chat(act)
                                 return True
 
                             elif action == MotionEvent.ACTION_UP:

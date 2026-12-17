@@ -9,6 +9,10 @@ import urllib.error
 import client_utils
 from java import jclass, dynamic_proxy
 
+def _i32(c):
+    c = int(c) & 0xFFFFFFFF
+    return c - 0x100000000 if c >= 0x80000000 else c
+
 class CoreAI:
     def _ai_name(self):
         return str(self.get_setting("nc_ai_name", "Володя") or "Володя").strip()[:48] or "Володя"
@@ -142,7 +146,7 @@ class CoreAI:
             density = float(dm.density)
             screen_w = int(dm.widthPixels)
             screen_h = int(dm.heightPixels)
-            state = {"x": 0.0, "y": 0.0, "t": 0, "armed": False, "shown": False}
+            state = {"x": 0.0, "y": 0.0, "t": 0, "armed": False, "shown": False, "kind": ""}
             original = window.getCallback()
             owner = self
 
@@ -163,11 +167,15 @@ class CoreAI:
                         y = float(event.getRawY())
                         now = int(time.monotonic() * 1000)
                         edge = screen_w - int(30.0 * density)
+                        sb_h = owner._get_status_bar_height(activity, activity.getWindow().getDecorView(), lambda n: int(n * density))
+                        top_zone = sb_h + int(85.0 * density)
                         if action == MotionEvent.ACTION_DOWN:
-                            state.update(x=x, y=y, t=now, armed=(x >= edge and y <= screen_h * 0.35), shown=False)
+                            kind = "edge" if x >= edge and y > top_zone and y <= screen_h * 0.35 else ""
+                            state.update(x=x, y=y, t=now, armed=bool(kind), shown=False, kind=kind)
                         elif state["armed"] and action == MotionEvent.ACTION_MOVE:
                             dx = x - state["x"]
-                            if dx <= -int(40.0 * density) and not state["shown"]:
+                            dy = y - state["y"]
+                            if state["kind"] == "edge" and dx <= -int(40.0 * density) and not state["shown"]:
                                 try:
                                     owner._ai_vibrate(activity)
                                 except Exception:
@@ -176,12 +184,13 @@ class CoreAI:
                                 state["shown"] = True
                         elif state["armed"] and action in (MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL):
                             if state["shown"] and action == MotionEvent.ACTION_UP:
-                                held = now - state["t"]
-                                owner._ai_remove_edge_drop()
-                                if held >= 350:
-                                    owner._ai_select_screen(activity)
-                                else:
-                                    owner._ai_open_chat(activity)
+                                if state["kind"] == "edge":
+                                    held = now - state["t"]
+                                    owner._ai_remove_edge_drop()
+                                    if held >= 350:
+                                        owner._ai_select_screen(activity)
+                                    else:
+                                        owner._ai_open_chat(activity)
                             elif state["shown"]:
                                 owner._ai_remove_edge_drop()
                             state["armed"] = False
@@ -278,8 +287,8 @@ class CoreAI:
             d = float(activity.getResources().getDisplayMetrics().density)
             dp = lambda n: int(n*d)
             drop = Frame(activity)
-            label = Text(activity); label.setText("✨"); label.setTextSize(20); label.setGravity(17); label.setTextColor(0xFF8DF8ED)
-            shape = Shape(); shape.setShape(Shape.OVAL); shape.setColor(0x6630E8D6); shape.setStroke(dp(1), 0xAA62FFF1); label.setBackground(shape)
+            label = Text(activity); label.setText("✨"); label.setTextSize(20); label.setGravity(17); label.setTextColor(_i32(0xFF8DF8ED))
+            shape = Shape(); shape.setShape(Shape.OVAL); shape.setColor(_i32(0x6630E8D6)); shape.setStroke(dp(1), _i32(0xAA62FFF1)); label.setBackground(shape)
             drop.addView(label, Frame.LayoutParams(dp(54), dp(54)))
             lp = Frame.LayoutParams(dp(58), dp(58), Gravity.TOP|Gravity.RIGHT); lp.topMargin=max(dp(8),int(y-dp(27)))
             decor.addView(drop, lp); drop.setAlpha(.78); drop.setScaleX(.65); drop.setScaleY(.65)
@@ -329,6 +338,35 @@ class CoreAI:
                 callback()
         return ClickHandler()
 
+    def _ai_add_neon_frame(self, activity, decor, dp):
+        try:
+            Frame = jclass("android.widget.FrameLayout")
+            View = jclass("android.view.View")
+            Gravity = jclass("android.view.Gravity")
+            Shape = jclass("android.graphics.drawable.GradientDrawable")
+            Orientation = jclass("android.graphics.drawable.GradientDrawable$Orientation")
+            frame = Frame(activity)
+            frame.setClickable(False)
+            frame.setFocusable(False)
+            frame.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+            colors = self._to_int_arr([_i32(0xFF00D2B8), _i32(0xFF9D4EDD), _i32(0xFF2563EB)])
+            edges = ((Gravity.TOP, -1, dp(4), Orientation.LEFT_RIGHT), (Gravity.BOTTOM, -1, dp(4), Orientation.RIGHT_LEFT), (Gravity.LEFT, dp(4), -1, Orientation.TOP_BOTTOM), (Gravity.RIGHT, dp(4), -1, Orientation.BOTTOM_TOP))
+            for gravity, width, height, direction in edges:
+                strip = View(activity)
+                shape = Shape()
+                shape.setShape(Shape.RECTANGLE)
+                shape.setOrientation(direction)
+                shape.setColors(colors)
+                strip.setBackground(shape)
+                strip.setClickable(False)
+                frame.addView(strip, Frame.LayoutParams(width, height, gravity))
+            decor.addView(frame, Frame.LayoutParams(-1, -1))
+            frame.setAlpha(0.0)
+            frame.animate().alpha(0.92).setDuration(850).start()
+            self._ai_neon_frame = frame
+        except Exception:
+            self._ai_neon_frame = None
+
     def _ai_open_chat(self, activity=None, initial_prompt=""):
         activity = activity or self._get_active_activity()[0]
         if activity is None:
@@ -349,11 +387,11 @@ class CoreAI:
             dp = lambda value: int(float(value) * density)
             decor = activity.getWindow().getDecorView()
             overlay = FrameLayout(activity)
-            overlay.setClickable(True)
-            overlay.setFocusableInTouchMode(True)
-            overlay.setBackgroundColor(0x88000000)
+            overlay.setClickable(False)
+            overlay.setFocusableInTouchMode(False)
+            overlay.setBackgroundColor(_i32(0x00000000))
             sheet = FrameLayout(activity)
-            bg = GradientDrawable(); bg.setColor(0xF51A1B26); bg.setCornerRadii([dp(26),dp(26),dp(26),dp(26),0,0,0,0])
+            bg = GradientDrawable(); bg.setColor(_i32(0xF51A1B26)); bg.setCornerRadii([dp(26),dp(26),dp(26),dp(26),0,0,0,0])
             sheet.setBackground(bg)
             sheet.setClipChildren(False)
             content = LinearLayout(activity)
@@ -361,7 +399,7 @@ class CoreAI:
             content.setPadding(dp(16), dp(12), dp(16), dp(12))
             sheet.setLayerType(View.LAYER_TYPE_HARDWARE, None)
             glows = []
-            for color, size, x, y, duration in ((0x667D45FF, 170, .12, .18, 9000), (0x5540DFFF, 210, .76, .38, 11000), (0x553B65FF, 145, .45, .78, 10000)):
+            for color, size, x, y, duration in ((_i32(0x667D45FF), 170, .12, .18, 9000), (_i32(0x5540DFFF), 210, .76, .38, 11000), (_i32(0x553B65FF), 145, .45, .78, 10000)):
                 glow = View(activity)
                 glow_shape = GradientDrawable(); glow_shape.setShape(GradientDrawable.OVAL); glow_shape.setColor(color); glow.setBackground(glow_shape); glow.setAlpha(.48)
                 glow_lp = FrameLayout.LayoutParams(dp(size), dp(size), Gravity.TOP|Gravity.LEFT); glow_lp.leftMargin = int(activity.getResources().getDisplayMetrics().widthPixels*x); glow_lp.topMargin = dp(52)+int(activity.getResources().getDisplayMetrics().heightPixels*.18*y)
@@ -380,39 +418,61 @@ class CoreAI:
                 animator.addUpdateListener(dynamic_proxy(UpdateListener, {"onAnimationUpdate": glow_update}))
                 animator.start(); glows.append(animator)
             self._ai_glow_animators = glows
-            content.setBackgroundColor(0x00000000)
+            content.setBackgroundColor(_i32(0x00000000))
             sheet.addView(content, FrameLayout.LayoutParams(-1, -1))
             title = TextView(activity); tier, limit = self._ai_tier_quota()
             title.setText("●  " + self._ai_name() + "   " + tier + (" • ∞" if tier == "OWNER" else " • квота " + str(limit) + "/день"))
-            title.setTextColor(0xFF8DF8ED); title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16); title.setPadding(0, dp(4), 0, dp(10))
+            title.setVisibility(View.GONE)
+            title.setTextColor(_i32(0xFF8DF8ED)); title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16); title.setPadding(0, dp(4), 0, dp(10))
             content.addView(title)
             top = LinearLayout(activity); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.RIGHT)
             def button(label, callback):
                 v=TextView(activity); v.setText(label); v.setTextColor(Color.WHITE); v.setTextSize(16); v.setGravity(Gravity.CENTER); v.setPadding(dp(10),dp(4),dp(10),dp(4)); v.setOnClickListener(self._ai_click_listener(callback)); top.addView(v)
             button("✂️", lambda:self._ai_select_screen(activity)); button("⚙", lambda:self._ai_settings(activity)); button("✕", lambda:self._ai_close_sheet(activity, overlay))
-            content.addView(top)
+            content.addView(top); top.setVisibility(View.GONE)
             scroll = ScrollView(activity); scroll.setFillViewport(False)
             transcript = LinearLayout(activity); transcript.setOrientation(LinearLayout.VERTICAL); scroll.addView(transcript)
-            content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1.0))
+            content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1.0)); scroll.setVisibility(View.GONE)
             history = self._ai_history()
             def append_message(role, value):
-                bubble=TextView(activity); bubble.setText(str(value)); bubble.setTextColor(Color.WHITE); bubble.setTextSize(14); bubble.setPadding(dp(12),dp(9),dp(12),dp(9)); bubble.setBackgroundColor(0x5530C9BD if role=="user" else 0x332D2D3A)
+                bubble=TextView(activity); bubble.setText(str(value)); bubble.setTextColor(Color.WHITE); bubble.setTextSize(14); bubble.setPadding(dp(12),dp(9),dp(12),dp(9)); bubble.setBackgroundColor(_i32(0x5530C9BD) if role=="user" else _i32(0x332D2D3A))
                 lp=LinearLayout.LayoutParams(-1,-2); lp.bottomMargin=dp(7); transcript.addView(bubble,lp)
                 if role=="assistant":
                     actions=LinearLayout(activity); actions.setOrientation(LinearLayout.HORIZONTAL)
                     for text,fn in (("📋 Копировать",lambda value=value:self._ai_copy(value)),("📤 В чат",lambda value=value:self._ai_share_to_chat(value, activity))):
-                        act=TextView(activity); act.setText(text); act.setTextColor(0xFF8DF8ED); act.setTextSize(11); act.setPadding(dp(8),dp(3),dp(10),dp(6)); act.setOnClickListener(self._ai_click_listener(fn)); actions.addView(act)
+                        act=TextView(activity); act.setText(text); act.setTextColor(_i32(0xFF8DF8ED)); act.setTextSize(11); act.setPadding(dp(8),dp(3),dp(10),dp(6)); act.setOnClickListener(self._ai_click_listener(fn)); actions.addView(act)
                     transcript.addView(actions)
             for item in history[-20:]: append_message(str(item.get("role","user")), str(item.get("content","")))
             entryrow=LinearLayout(activity); entryrow.setOrientation(LinearLayout.HORIZONTAL); entryrow.setGravity(Gravity.CENTER_VERTICAL)
-            field=EditText(activity); field.setSingleLine(False); field.setHint("Спросите " + self._ai_name() + "…"); field.setTextColor(Color.WHITE); field.setHintTextColor(0xFF8E8E98); field.setTextSize(14); field.setBackgroundColor(0x332FFFFFFF); field.setPadding(dp(12),dp(8),dp(12),dp(8));
+            field=EditText(activity); field.setSingleLine(False); field.setHint("Спросить Володю..."); field.setTextColor(Color.WHITE); field.setHintTextColor(_i32(0xFF8E8E98)); field.setTextSize(14); field.setBackgroundColor(_i32(0x33FFFFFF)); field.setPadding(dp(12),dp(8),dp(12),dp(8));
             if initial_prompt: field.setText(str(initial_prompt))
             entryrow.addView(field, LinearLayout.LayoutParams(0,dp(48),1.0))
-            mic=TextView(activity); mic.setText("🎙"); mic.setTextSize(19); mic.setGravity(Gravity.CENTER); mic.setPadding(dp(10),0,dp(10),0); mic.setOnClickListener(self._ai_click_listener(lambda:self._ai_start_speech(activity,field))); entryrow.addView(mic)
-            send=TextView(activity); send.setText("➤"); send.setTextSize(22); send.setTextColor(0xFF00D2B8); send.setGravity(Gravity.CENTER); send.setPadding(dp(10),0,dp(4),0); entryrow.addView(send)
+            history_button=TextView(activity); history_button.setText("◷"); history_button.setTextSize(17); history_button.setGravity(Gravity.CENTER); history_button.setPadding(dp(5),0,dp(5),0); history_button.setOnClickListener(self._ai_click_listener(lambda:expand_sheet())); entryrow.addView(history_button)
+            clip=TextView(activity); clip.setText("✂️"); clip.setTextSize(18); clip.setGravity(Gravity.CENTER); clip.setPadding(dp(7),0,dp(7),0); clip.setOnClickListener(self._ai_click_listener(lambda:self._ai_select_screen(activity))); entryrow.addView(clip)
+            mic=TextView(activity); mic.setText("〰️🎙"); mic.setTextSize(19); mic.setGravity(Gravity.CENTER); mic.setPadding(dp(10),0,dp(10),0); mic.setOnClickListener(self._ai_click_listener(lambda:self._ai_start_speech(activity,field))); entryrow.addView(mic)
+            send=TextView(activity); send.setText("➤"); send.setTextSize(22); send.setTextColor(_i32(0xFF00D2B8)); send.setGravity(Gravity.CENTER); send.setPadding(dp(10),0,dp(4),0); entryrow.addView(send)
+            def expand_sheet():
+                try:
+                    title.setVisibility(View.VISIBLE); top.setVisibility(View.VISIBLE); scroll.setVisibility(View.VISIBLE)
+                    params = sheet.getLayoutParams()
+                    start_height = int(params.height)
+                    target_height = int(activity.getResources().getDisplayMetrics().heightPixels * 0.72)
+                    ValueAnimator = jclass("android.animation.ValueAnimator")
+                    Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
+                    animator = ValueAnimator.ofInt(start_height, target_height)
+                    animator.setDuration(320)
+                    def update(_proxy, value):
+                        params.height = int(value.getAnimatedValue())
+                        sheet.setLayoutParams(params)
+                    animator.addUpdateListener(dynamic_proxy(Update, {"onAnimationUpdate": update}))
+                    animator.start()
+                except Exception:
+                    pass
+            button("◷", expand_sheet)
             def send_prompt(_p=None,_v=None):
                 prompt=str(field.getText()).strip()
                 if not prompt:return
+                expand_sheet()
                 field.setText(""); append_message("user",prompt); history.append({"role":"user","content":prompt}); self._ai_save_history(history)
                 send.setEnabled(False)
                 def finished(data,error):
@@ -425,10 +485,10 @@ class CoreAI:
                     except Exception: update()
                 self._ai_post(prompt,history=history[:-1],callback=finished)
             send.setOnClickListener(self._ai_click_listener(send_prompt)); entryrow.setPadding(0,dp(8),0,0); content.addView(entryrow)
-            frame_lp=FrameLayout.LayoutParams(-1, int(activity.getResources().getDisplayMetrics().heightPixels*0.72), Gravity.BOTTOM); overlay.addView(sheet,frame_lp)
-            decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_overlay=overlay; self._ai_sheet=sheet; self._ai_history_runtime=history
+            frame_lp=FrameLayout.LayoutParams(-1, dp(82), Gravity.BOTTOM); overlay.addView(sheet,frame_lp)
+            decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_add_neon_frame(activity, decor, dp); self._ai_overlay=overlay; self._ai_sheet=sheet; self._ai_history_runtime=history
             sheet.setTranslationY(float(dp(80))); sheet.animate().translationY(0.0).setDuration(260).start()
-            overlay.setFocusableInTouchMode(True); overlay.requestFocus()
+            overlay.setFocusable(False); overlay.setFocusableInTouchMode(False)
         except Exception as exc:
             self._toast("ИИ: не удалось открыть окно: "+str(exc),error=True)
 
@@ -438,6 +498,11 @@ class CoreAI:
             try: overlay.getParent().removeView(overlay)
             except Exception: pass
         self._ai_overlay=None; self._ai_sheet=None
+        neon = getattr(self, "_ai_neon_frame", None)
+        if neon is not None:
+            try: neon.getParent().removeView(neon)
+            except Exception: pass
+        self._ai_neon_frame = None
         for animator in getattr(self, "_ai_glow_animators", []):
             try: animator.cancel()
             except Exception: pass
@@ -445,7 +510,9 @@ class CoreAI:
         self._ai_remove_edge_drop()
         self._ai_stop_speech()
         try:
-            if bool(self.hub_menu_open) and bool(self.get_setting("nc_ai_voice_wake", True)):
+            if bool(getattr(self, "_ai_app_foreground", False)) and bool(self.get_setting("nc_ai_always_listen", False)):
+                self._ai_start_speech(activity or getattr(self, "_ai_lifecycle_activity", None) or self._get_active_activity()[0], None, always_listen=True)
+            elif bool(self.hub_menu_open) and bool(self.get_setting("nc_ai_voice_wake", True)):
                 self._ai_start_menu_wake()
         except Exception:
             pass
@@ -457,7 +524,7 @@ class CoreAI:
             class SaveName(dynamic_proxy(Button)):
                 def onClick(self_cb,dialog,which): self.set_setting("nc_ai_name",str(field.getText()).strip() or "Володя")
             builder=Builder(activity).setTitle("Настройки ИИ").setView(field).setPositiveButton("Сохранить имя",SaveName()).setNeutralButton("Очистить историю",dynamic_proxy(Button,{"onClick":lambda _p,_d,_w:(self._ai_save_history([]),self._toast("История очищена"))})).setNegativeButton("Закрыть",None)
-            builder.setItems(["Характер / Стиль: " + str(self.get_setting("nc_ai_style", "Краткий")), "Отклик на имя голосом: " + ("ВКЛ" if self.get_setting("nc_ai_voice_wake", True) else "ВЫКЛ"), "Жест свайпа справа: " + ("ВКЛ" if self.get_setting("nc_ai_edge_gesture", True) else "ВЫКЛ")], dynamic_proxy(jclass("android.content.DialogInterface$OnClickListener"), {"onClick":lambda _p,_d,which:self._ai_toggle_preference(int(which),activity)})).show()
+            builder.setItems(["Характер / Стиль: " + str(self.get_setting("nc_ai_style", "Краткий")), "Отклик на имя голосом: " + ("ВКЛ" if self.get_setting("nc_ai_voice_wake", True) else "ВЫКЛ"), "Жест свайпа справа: " + ("ВКЛ" if self.get_setting("nc_ai_edge_gesture", True) else "ВЫКЛ"), "Всегда слушать в приложении: " + ("ВКЛ" if self.get_setting("nc_ai_always_listen", False) else "ВЫКЛ")], dynamic_proxy(jclass("android.content.DialogInterface$OnClickListener"), {"onClick":lambda _p,_d,which:self._ai_toggle_preference(int(which),activity)})).show()
         except Exception: pass
 
     def _ai_toggle_preference(self, which, activity=None):
@@ -469,6 +536,17 @@ class CoreAI:
             self.set_setting("nc_ai_voice_wake", not bool(self.get_setting("nc_ai_voice_wake", True)))
         elif which == 2:
             self.set_setting("nc_ai_edge_gesture", not bool(self.get_setting("nc_ai_edge_gesture", True)))
+        elif which == 3:
+            enabled = not bool(self.get_setting("nc_ai_always_listen", False))
+            self.set_setting("nc_ai_always_listen", enabled)
+            if enabled:
+                activity = getattr(self, "_ai_lifecycle_activity", None) or self._get_active_activity()[0]
+                if activity is not None:
+                    self._ai_lifecycle_activity = activity
+                    self._ai_app_foreground = True
+                    self._ai_start_speech(activity, None, always_listen=True)
+            elif not enabled:
+                self._ai_stop_speech()
         if activity is not None:
             self._ai_settings(activity)
 
@@ -488,17 +566,17 @@ class CoreAI:
         return bitmap
 
     def _ai_show_lasso(self, activity, bitmap):
-        FrameLayout=jclass("android.widget.FrameLayout"); View=jclass("android.view.View"); TextView=jclass("android.widget.TextView"); MotionEvent=jclass("android.view.MotionEvent"); Color=jclass("android.graphics.Color"); Paint=jclass("android.graphics.Paint"); Path=jclass("android.graphics.Path"); RectF=jclass("android.graphics.RectF"); Gravity=jclass("android.view.Gravity"); OnTouchListener=jclass("android.view.View$OnTouchListener"); OnClickListener=jclass("android.view.View$OnClickListener"); density=float(activity.getResources().getDisplayMetrics().density); decor=activity.getWindow().getDecorView(); overlay=FrameLayout(activity); overlay.setBackgroundColor(0x66304050); width=float(decor.getWidth()); height=float(decor.getHeight()); points=[]
+        FrameLayout=jclass("android.widget.FrameLayout"); View=jclass("android.view.View"); TextView=jclass("android.widget.TextView"); MotionEvent=jclass("android.view.MotionEvent"); Color=jclass("android.graphics.Color"); Paint=jclass("android.graphics.Paint"); Path=jclass("android.graphics.Path"); RectF=jclass("android.graphics.RectF"); Gravity=jclass("android.view.Gravity"); OnTouchListener=jclass("android.view.View$OnTouchListener"); OnClickListener=jclass("android.view.View$OnClickListener"); density=float(activity.getResources().getDisplayMetrics().density); decor=activity.getWindow().getDecorView(); overlay=FrameLayout(activity); overlay.setBackgroundColor(_i32(0x66304050)); width=float(decor.getWidth()); height=float(decor.getHeight()); points=[]
         initial = RectF(width*.2, height*.28, width*.8, height*.68)
         rect_state = {"rect": initial, "drag": -1, "start_x": 0.0, "start_y": 0.0, "free": False}
         class LassoView(View):
             def __init__(self,ctx):
-                super().__init__(ctx); self.paint=Paint(3); self.paint.setColor(0xFF00D2B8); self.paint.setStrokeWidth(max(3.0,3.0*density)); self.paint.setStyle(Paint.Style.STROKE); self.path=Path()
+                super().__init__(ctx); self.paint=Paint(3); self.paint.setColor(_i32(0xFF00D2B8)); self.paint.setStrokeWidth(max(3.0,3.0*density)); self.paint.setStyle(Paint.Style.STROKE); self.path=Path()
             def onDraw(self,canvas):
                 try:
                     r=rect_state["rect"]
-                    haze=Paint(3); haze.setColor(0x5500D2B8); haze.setStrokeWidth(15*density); haze.setStyle(Paint.Style.STROKE); canvas.drawRoundRect(r, 12*density, 12*density, haze); canvas.drawRoundRect(r, 12*density, 12*density, self.paint)
-                    glow=Paint(3); glow.setStyle(Paint.Style.FILL); glow.setColor(0xFF9BFFF4); glow.setShadowLayer(12*density,0,0,0xFF00E8D0)
+                    haze=Paint(3); haze.setColor(_i32(0x5500D2B8)); haze.setStrokeWidth(15*density); haze.setStyle(Paint.Style.STROKE); canvas.drawRoundRect(r, 12*density, 12*density, haze); canvas.drawRoundRect(r, 12*density, 12*density, self.paint)
+                    glow=Paint(3); glow.setStyle(Paint.Style.FILL); glow.setColor(_i32(0xFF9BFFF4)); glow.setShadowLayer(12*density,0,0,_i32(0xFF00E8D0))
                     for px,py in ((r.left,r.top),(r.right,r.top),(r.right,r.bottom),(r.left,r.bottom)):
                         canvas.drawCircle(px,py,7*density,glow); canvas.drawCircle(px,py,3*density,self.paint)
                 except Exception: pass
@@ -541,7 +619,7 @@ class CoreAI:
                 return True
             return True
         lasso.setOnTouchListener(dynamic_proxy(OnTouchListener,{"onTouch":touch})); overlay.addView(lasso,FrameLayout.LayoutParams(-1,-1))
-        preview = jclass("android.widget.ImageView")(activity); preview.setScaleType(jclass("android.widget.ImageView$ScaleType").FIT_CENTER); preview.setBackgroundColor(0xCC151720)
+        preview = jclass("android.widget.ImageView")(activity); preview.setScaleType(jclass("android.widget.ImageView$ScaleType").FIT_CENTER); preview.setBackgroundColor(_i32(0xCC151720))
         preview_lp=FrameLayout.LayoutParams(int(132*density),int(92*density),Gravity.BOTTOM|Gravity.RIGHT); preview_lp.rightMargin=int(14*density); preview_lp.bottomMargin=int(14*density); overlay.addView(preview,preview_lp)
         def update_preview():
             try:
@@ -559,17 +637,17 @@ class CoreAI:
             except Exception: pass
             return consumed
         lasso.setOnTouchListener(dynamic_proxy(OnTouchListener,{"onTouch":touch_with_preview})); update_preview()
-        cancel=TextView(activity); cancel.setText("✕"); cancel.setTextSize(22); cancel.setTextColor(Color.WHITE); cancel.setGravity(17); cancel.setBackgroundColor(0x66303038); cancel.setOnClickListener(self._ai_click_listener(lambda:self._ai_close_sheet(activity,overlay))); lp=FrameLayout.LayoutParams(int(48*density),int(48*density),Gravity.TOP|Gravity.RIGHT); overlay.addView(cancel,lp); decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_overlay=overlay
+        cancel=TextView(activity); cancel.setText("✕"); cancel.setTextSize(22); cancel.setTextColor(Color.WHITE); cancel.setGravity(17); cancel.setBackgroundColor(_i32(0x66303038)); cancel.setOnClickListener(self._ai_click_listener(lambda:self._ai_close_sheet(activity,overlay))); lp=FrameLayout.LayoutParams(int(48*density),int(48*density),Gravity.TOP|Gravity.RIGHT); overlay.addView(cancel,lp); decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_overlay=overlay
 
     def _ai_finish_lasso(self, activity, bitmap, overlay, rect, scale):
         try:
             FrameLayout=jclass("android.widget.FrameLayout"); LinearLayout=jclass("android.widget.LinearLayout"); ImageView=jclass("android.widget.ImageView"); Edit=jclass("android.widget.EditText"); TextView=jclass("android.widget.TextView"); View=jclass("android.view.View"); Gravity=jclass("android.view.Gravity"); Color=jclass("android.graphics.Color"); Bitmap=jclass("android.graphics.Bitmap"); Config=jclass("android.graphics.Bitmap$Config"); GradientDrawable=jclass("android.graphics.drawable.GradientDrawable"); OnClickListener=jclass("android.view.View$OnClickListener"); density=float(activity.getResources().getDisplayMetrics().density)
             crop_rect=jclass("android.graphics.Rect")(int(rect.left*scale),int(rect.top*scale),int(rect.right*scale),int(rect.bottom*scale)); crop=Bitmap.createBitmap(bitmap,crop_rect.left,crop_rect.top,max(1,crop_rect.width()),max(1,crop_rect.height())); factor=min(1.0,1024.0/max(crop.getWidth(),crop.getHeight()));
             if factor<1: crop=Bitmap.createScaledBitmap(crop,max(1,int(crop.getWidth()*factor)),max(1,int(crop.getHeight()*factor)),True)
-            sheet=LinearLayout(activity); sheet.setOrientation(LinearLayout.VERTICAL); sheet.setPadding(int(14*density),int(14*density),int(14*density),int(14*density)); bg=GradientDrawable(); bg.setColor(0xF51B1C28); bg.setCornerRadii([24*density,24*density,24*density,24*density,0,0,0,0]); sheet.setBackground(bg)
+            sheet=LinearLayout(activity); sheet.setOrientation(LinearLayout.VERTICAL); sheet.setPadding(int(14*density),int(14*density),int(14*density),int(14*density)); bg=GradientDrawable(); bg.setColor(_i32(0xF51B1C28)); bg.setCornerRadii([24*density,24*density,24*density,24*density,0,0,0,0]); sheet.setBackground(bg)
             preview=ImageView(activity); preview.setImageBitmap(crop); preview.setScaleType(ImageView.ScaleType.FIT_CENTER); sheet.addView(preview,LinearLayout.LayoutParams(-1,int(112*density)))
             chips=LinearLayout(activity); chips.setOrientation(LinearLayout.HORIZONTAL)
-            field=Edit(activity); field.setHint("Задайте вопрос по фрагменту…"); field.setTextColor(Color.WHITE); field.setHintTextColor(0xFF9999A5); field.setSingleLine(True)
+            field=Edit(activity); field.setHint("Задайте вопрос по фрагменту…"); field.setTextColor(Color.WHITE); field.setHintTextColor(_i32(0xFF9999A5)); field.setSingleLine(True)
             def send_question(prompt):
                 try:
                     output=jclass("java.io.ByteArrayOutputStream")(); crop.compress(Bitmap.CompressFormat.JPEG,75,output); image=base64.b64encode(bytes(output.toByteArray())).decode("ascii")
@@ -581,18 +659,18 @@ class CoreAI:
                         answer=str(data.get("reply","")); result.setText(answer)
                         row=LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL)
                         for label,fn in (("📋 Копировать",lambda:self._ai_copy(answer)),("📤 В чат",lambda:self._ai_share_to_chat(answer, activity))):
-                            button=TextView(activity); button.setText(label); button.setTextColor(0xFF8DF8ED); button.setPadding(int(8*density),int(8*density),int(8*density),int(4*density)); button.setOnClickListener(self._ai_click_listener(fn)); row.addView(button)
+                            button=TextView(activity); button.setText(label); button.setTextColor(_i32(0xFF8DF8ED)); button.setPadding(int(8*density),int(8*density),int(8*density),int(4*density)); button.setOnClickListener(self._ai_click_listener(fn)); row.addView(button)
                         sheet.addView(row)
                     try: activity.runOnUiThread(update)
                     except Exception:update()
                 self._ai_post(prompt,image,callback=done)
             for label in ("Перевести","Объясни суть","Оцени подарок","Реши"):
-                chip=TextView(activity); chip.setText(label); chip.setTextColor(0xFF8DF8ED); chip.setTextSize(10); chip.setPadding(int(6*density),int(6*density),int(6*density),int(6*density)); chip.setOnClickListener(self._ai_click_listener(lambda prompt=label:send_question(prompt))); chips.addView(chip)
-            sheet.addView(chips); fieldrow=LinearLayout(activity); fieldrow.setOrientation(LinearLayout.HORIZONTAL); fieldrow.addView(field,LinearLayout.LayoutParams(0,int(48*density),1.0)); send=TextView(activity); send.setText("➤"); send.setTextSize(21); send.setTextColor(0xFF00D2B8); send.setGravity(Gravity.CENTER); fieldrow.addView(send,LinearLayout.LayoutParams(int(44*density),int(48*density))); send.setOnClickListener(self._ai_click_listener(lambda:send_question(str(field.getText()).strip()))); sheet.addView(fieldrow)
-            overlay.removeAllViews(); overlay.setBackgroundColor(0x55000000); lp=FrameLayout.LayoutParams(-1,int(290*density),Gravity.BOTTOM); overlay.addView(sheet,lp); sheet.setTranslationY(float(40*density)); sheet.animate().translationY(0.0).setDuration(220).start()
+                chip=TextView(activity); chip.setText(label); chip.setTextColor(_i32(0xFF8DF8ED)); chip.setTextSize(10); chip.setPadding(int(6*density),int(6*density),int(6*density),int(6*density)); chip.setOnClickListener(self._ai_click_listener(lambda prompt=label:send_question(prompt))); chips.addView(chip)
+            sheet.addView(chips); fieldrow=LinearLayout(activity); fieldrow.setOrientation(LinearLayout.HORIZONTAL); fieldrow.addView(field,LinearLayout.LayoutParams(0,int(48*density),1.0)); send=TextView(activity); send.setText("➤"); send.setTextSize(21); send.setTextColor(_i32(0xFF00D2B8)); send.setGravity(Gravity.CENTER); fieldrow.addView(send,LinearLayout.LayoutParams(int(44*density),int(48*density))); send.setOnClickListener(self._ai_click_listener(lambda:send_question(str(field.getText()).strip()))); sheet.addView(fieldrow)
+            overlay.removeAllViews(); overlay.setBackgroundColor(_i32(0x55000000)); lp=FrameLayout.LayoutParams(-1,int(290*density),Gravity.BOTTOM); overlay.addView(sheet,lp); sheet.setTranslationY(float(40*density)); sheet.animate().translationY(0.0).setDuration(220).start()
         except Exception as exc:self._toast("Не удалось подготовить фрагмент: "+str(exc),error=True)
 
-    def _ai_start_speech(self, activity, field=None, menu_wake=False):
+    def _ai_start_speech(self, activity, field=None, menu_wake=False, always_listen=False):
         try:
             permission = "android.permission.RECORD_AUDIO"
             if int(activity.checkSelfPermission(permission)) != 0:
@@ -607,15 +685,20 @@ class CoreAI:
             return
 
         owner = self
-        def restart_menu_wake():
-            if (not menu_wake or not bool(owner.hub_menu_open)
-                    or not bool(owner.get_setting("nc_ai_voice_wake", True))
-                    or getattr(owner, "_ai_overlay", None) is not None):
+        def restart_wake():
+            menu_active = menu_wake and bool(owner.hub_menu_open) and bool(owner.get_setting("nc_ai_voice_wake", True))
+            app_active = always_listen and bool(owner.get_setting("nc_ai_always_listen", False)) and bool(getattr(owner, "_ai_app_foreground", False))
+            if (not (menu_active or app_active)) or getattr(owner, "_ai_overlay", None) is not None:
                 return
             def restart():
-                owner._ai_start_speech(activity, None, True)
+                if always_listen and (not bool(owner.get_setting("nc_ai_always_listen", False)) or not bool(getattr(owner, "_ai_app_foreground", False))):
+                    return
+                if menu_wake and (not bool(owner.hub_menu_open) or not bool(owner.get_setting("nc_ai_voice_wake", True))):
+                    return
+                owner._ai_start_speech(activity, None, menu_wake=menu_wake, always_listen=always_listen)
             try:
-                activity.getWindow().getDecorView().postDelayed(dynamic_proxy(jclass("java.lang.Runnable"), {"run": lambda _p: restart()}), 300)
+                delay = 450 if always_listen else 300
+                activity.getWindow().getDecorView().postDelayed(dynamic_proxy(jclass("java.lang.Runnable"), {"run": lambda _p: restart()}), delay)
             except Exception:
                 pass
 
@@ -631,7 +714,7 @@ class CoreAI:
                 self._ai_speech_field = field
                 owner = self
 
-                restart_later = restart_menu_wake
+                restart_later = restart_wake
 
                 class Recognition(dynamic_proxy(Listener)):
                     def onReadyForSpeech(self_cb, params): pass
@@ -670,8 +753,8 @@ class CoreAI:
                 intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, True)
                 recognizer.startListening(intent)
             except Exception as exc:
-                if menu_wake:
-                    restart_menu_wake()
+                if menu_wake or always_listen:
+                    restart_wake()
                 else:
                     owner = self
                     owner._toast("Голосовой ввод недоступен: " + str(exc), error=True)
@@ -701,6 +784,39 @@ class CoreAI:
         handler = callback or (lambda data, error: self._toast(("ИИ: " + str(error)) if error else str(data.get("reply", ""))))
         self._ai_post(prompt, callback=handler)
         return True
+
+    def _ai_install_lifecycle_listener(self):
+        if getattr(self, "_ai_lifecycle_callbacks", None) is not None:
+            return
+        try:
+            app = jclass("org.telegram.messenger.ApplicationLoader").applicationContext
+            Callbacks = jclass("android.app.Application$ActivityLifecycleCallbacks")
+            owner = self
+            class Lifecycle(dynamic_proxy(Callbacks)):
+                def onActivityCreated(self_cb, activity, state): pass
+                def onActivityStarted(self_cb, activity): pass
+                def onActivityPaused(self_cb, activity):
+                    if activity == getattr(owner, "_ai_lifecycle_activity", None):
+                        owner._ai_app_foreground = False
+                        owner._ai_stop_speech()
+                def onActivityResumed(self_cb, activity):
+                    if "launchactivity" not in str(activity.getClass().getName()).lower():
+                        return
+                    owner._ai_lifecycle_activity = activity
+                    owner._ai_app_foreground = True
+                    if bool(owner.get_setting("nc_ai_always_listen", False)):
+                        owner._ai_start_speech(activity, None, always_listen=True)
+                def onActivitySaveInstanceState(self_cb, activity, state): pass
+                def onActivityStopped(self_cb, activity): pass
+                def onActivityDestroyed(self_cb, activity):
+                    if activity == getattr(owner, "_ai_lifecycle_activity", None):
+                        owner._ai_app_foreground = False
+                        owner._ai_stop_speech()
+            callbacks = Lifecycle()
+            app.registerActivityLifecycleCallbacks(callbacks)
+            self._ai_lifecycle_callbacks = callbacks
+        except Exception:
+            pass
 
     def _ai_start_menu_wake(self):
         activity = self._get_active_activity()[0]

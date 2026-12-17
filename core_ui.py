@@ -113,8 +113,8 @@ class CoreUI:
             safe_top = sb_h + dp(8)
             safe_bot = max(dp(8), nav_h)
             avail_h = max(dp(1), sh - safe_top - safe_bot)
-            grid_w = min(sw - dp(22), dp(366))
-            gap = dp(8)
+            grid_w = max(dp(1), sw - dp(12))
+            gap = dp(6)
 
             # Адаптивные размеры под 1, 2 окна + выдвижную панель выбора (всё влезает без обрезки!)
             picker_h = min(dp(96), int(avail_h * 0.145))
@@ -1046,7 +1046,7 @@ class CoreUI:
 
             dashboard = LinearLayout(activity)
             dashboard.setOrientation(LinearLayout.VERTICAL)
-            dashboard.setPadding(dp(14), dp(6), dp(14), dp(2))
+            dashboard.setPadding(0, dp(6), 0, dp(2))
             dashboard.setClipChildren(False)
             dashboard.setClipToPadding(False)
             dashboard.setLayoutParams(FrameLayout.LayoutParams(-1, -1))
@@ -1121,9 +1121,9 @@ class CoreUI:
                 for index, card in enumerate((left, right)):
                     child_lp = LinearLayout.LayoutParams(0, -1, 1.0)
                     if index == 0:
-                        child_lp.rightMargin = dp(4)
+                        child_lp.rightMargin = dp(3)
                     else:
-                        child_lp.leftMargin = dp(4)
+                        child_lp.leftMargin = dp(3)
                     row.addView(card, child_lp)
 
             def _dash_action(parent, label, action, primary=False):

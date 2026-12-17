@@ -175,6 +175,10 @@ class CoreWorkspace:
         self.current_page = "main"
         self.boot_time = time.time()
         self._sync_worker_async(launch=True)
+        try:
+            self._ai_install_lifecycle_listener()
+        except Exception:
+            pass
 
         if bool(self.get_setting("nc_onboarding_done_v13", False)):
             self._boot_modules(auto_download_missing=True)
@@ -184,6 +188,16 @@ class CoreWorkspace:
     def on_plugin_unload(self):
         self.running = False
         self._remove_gesture_zone()
+        try:
+            callbacks = getattr(self, "_ai_lifecycle_callbacks", None)
+            if callbacks is not None:
+                app = jclass("org.telegram.messenger.ApplicationLoader").applicationContext
+                app.unregisterActivityLifecycleCallbacks(callbacks)
+            self._ai_lifecycle_callbacks = None
+            self._ai_app_foreground = False
+            self._ai_stop_speech()
+        except Exception:
+            pass
         try:
             edge_layer = getattr(self, "_ai_edge_layer", None)
             if edge_layer is not None and edge_layer.getParent() is not None:
