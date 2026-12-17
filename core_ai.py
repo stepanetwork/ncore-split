@@ -409,13 +409,16 @@ class CoreAI:
                 animator = ValueAnimator.ofFloat(0.0, 1.0)
                 animator.setDuration(duration); animator.setRepeatCount(-1); animator.setRepeatMode(ValueAnimator.RESTART)
                 import math
-                def glow_update(_proxy, value, target=glow):
-                    try:
-                        phase = float(value.getAnimatedValue())
-                        target.setRotation(phase * 360.0)
-                        target.setAlpha(0.25 + 0.25 * (0.5 + 0.5 * math.sin(phase * 6.28318)))
-                    except Exception: pass
-                animator.addUpdateListener(dynamic_proxy(UpdateListener, {"onAnimationUpdate": glow_update}))
+                def make_glow_listener(target):
+                    class GlowUpdate(dynamic_proxy(UpdateListener)):
+                        def onAnimationUpdate(self_cb, value):
+                            try:
+                                phase = float(value.getAnimatedValue())
+                                target.setRotation(phase * 360.0)
+                                target.setAlpha(0.25 + 0.25 * (0.5 + 0.5 * math.sin(phase * 6.28318)))
+                            except Exception: pass
+                    return GlowUpdate()
+                animator.addUpdateListener(make_glow_listener(glow))
                 animator.start(); glows.append(animator)
             self._ai_glow_animators = glows
             content.setBackgroundColor(_i32(0x00000000))
@@ -461,10 +464,11 @@ class CoreAI:
                     Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
                     animator = ValueAnimator.ofInt(start_height, target_height)
                     animator.setDuration(320)
-                    def update(_proxy, value):
-                        params.height = int(value.getAnimatedValue())
-                        sheet.setLayoutParams(params)
-                    animator.addUpdateListener(dynamic_proxy(Update, {"onAnimationUpdate": update}))
+                    class ResizeUpdate(dynamic_proxy(Update)):
+                        def onAnimationUpdate(self_cb, value):
+                            params.height = int(value.getAnimatedValue())
+                            sheet.setLayoutParams(params)
+                    animator.addUpdateListener(ResizeUpdate())
                     animator.start()
                 except Exception:
                     pass
@@ -569,7 +573,7 @@ class CoreAI:
         FrameLayout=jclass("android.widget.FrameLayout"); View=jclass("android.view.View"); TextView=jclass("android.widget.TextView"); MotionEvent=jclass("android.view.MotionEvent"); Color=jclass("android.graphics.Color"); Paint=jclass("android.graphics.Paint"); Path=jclass("android.graphics.Path"); RectF=jclass("android.graphics.RectF"); Gravity=jclass("android.view.Gravity"); OnTouchListener=jclass("android.view.View$OnTouchListener"); OnClickListener=jclass("android.view.View$OnClickListener"); density=float(activity.getResources().getDisplayMetrics().density); decor=activity.getWindow().getDecorView(); overlay=FrameLayout(activity); overlay.setBackgroundColor(_i32(0x66304050)); width=float(decor.getWidth()); height=float(decor.getHeight()); points=[]
         initial = RectF(width*.2, height*.28, width*.8, height*.68)
         rect_state = {"rect": initial, "drag": -1, "start_x": 0.0, "start_y": 0.0, "free": False}
-        class LassoView(View):
+        class LassoView(dynamic_proxy(View)):
             def __init__(self,ctx):
                 super().__init__(ctx); self.paint=Paint(3); self.paint.setColor(_i32(0xFF00D2B8)); self.paint.setStrokeWidth(max(3.0,3.0*density)); self.paint.setStyle(Paint.Style.STROKE); self.path=Path()
             def onDraw(self,canvas):
