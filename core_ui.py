@@ -213,7 +213,10 @@ class CoreUI:
                 menu_state["closing"] = True
                 menu_state["alive"] = False
                 try:
-                    self._ai_stop_speech()
+                    if bool(self.get_setting("nc_ai_always_listen", False)) and bool(getattr(self, "_ai_app_foreground", False)):
+                        self._ai_start_speech(activity, None, always_listen=True)
+                    else:
+                        self._ai_stop_speech()
                 except Exception:
                     pass
                 try:
@@ -1421,6 +1424,26 @@ class CoreUI:
             _ai_button("✨ Чат", lambda: self._ai_open_chat(activity))
             _ai_button("✂️ Экран", lambda: self._ai_select_screen(activity))
             promo.addView(ai_actions)
+            always_listen_button = TextView(activity)
+            def _refresh_always_listen_button():
+                is_listening = bool(self.get_setting("nc_ai_always_listen", False))
+                always_listen_button.setText("🎙 Всегда слушать: " + ("ВКЛ" if is_listening else "ВЫКЛ"))
+                always_listen_button.setTextColor(_safe_color("#D9FFF8" if is_listening else "#C5C6D0"))
+            always_listen_button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
+            always_listen_button.setGravity(Gravity.CENTER)
+            always_listen_button.setPadding(dp(8), dp(7), dp(8), dp(7))
+            always_listen_button.setBackground(_dash_shape("#171F29", "#386B7D", 11))
+            listen_lp = LinearLayout.LayoutParams(-1, dp(34))
+            listen_lp.topMargin = dp(5)
+            promo.addView(always_listen_button, listen_lp)
+            _refresh_always_listen_button()
+            class AlwaysListenToggle(dynamic_proxy(OnClickListener)):
+                def onClick(self_cb, view):
+                    enabled = not bool(self.get_setting("nc_ai_always_listen", False))
+                    self._ai_set_always_listen(enabled, activity)
+                    _refresh_always_listen_button()
+            always_listen_button.setOnClickListener(AlwaysListenToggle())
+            self._attach_spring_touch(always_listen_button)
 
             # 7. Workspace, confirmed cache cleanup and close.
             management = _dash_card("УПРАВЛЕНИЕ")

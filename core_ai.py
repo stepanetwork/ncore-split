@@ -635,7 +635,12 @@ class CoreAI:
                         update()
                 self._ai_post(prompt, history=history[:-1], callback=finished)
             send.setOnClickListener(self._ai_click_listener(send_prompt))
-            field.setOnEditorActionListener(dynamic_proxy(jclass("android.widget.TextView$OnEditorActionListener"), {"onEditorAction": lambda _p, _v, _action, _event: (send_prompt(), True)[1]}))
+            EditorActionListener = jclass("android.widget.TextView$OnEditorActionListener")
+            class SendOnEditorAction(dynamic_proxy(EditorActionListener)):
+                def onEditorAction(self_cb, view, action_id, event):
+                    send_prompt()
+                    return True
+            field.setOnEditorActionListener(SendOnEditorAction())
 
             frame_lp = FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM)
             frame_lp.leftMargin = dp(14)
@@ -721,34 +726,102 @@ class CoreAI:
 
     def _ai_settings(self, activity):
         try:
-            Builder=jclass("org.telegram.ui.ActionBar.AlertDialog$Builder"); Edit=jclass("android.widget.EditText"); Button=jclass("org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener")
-            field=Edit(activity); field.setSingleLine(True); field.setHint("Имя ассистента"); field.setText(self._ai_name())
+            Builder = jclass("org.telegram.ui.ActionBar.AlertDialog$Builder")
+            Edit = jclass("android.widget.EditText")
+            Linear = jclass("android.widget.LinearLayout")
+            Text = jclass("android.widget.TextView")
+            Button = jclass("org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener")
+            Click = jclass("android.view.View$OnClickListener")
+            Color = jclass("android.graphics.Color")
+            TypedValue = jclass("android.util.TypedValue")
+            density = float(activity.getResources().getDisplayMetrics().density)
+            dp = lambda value: int(float(value) * density)
+            panel = Linear(activity)
+            panel.setOrientation(Linear.VERTICAL)
+            panel.setPadding(dp(18), dp(8), dp(18), dp(4))
+            field = Edit(activity)
+            field.setSingleLine(True)
+            field.setHint("Имя ассистента")
+            field.setText(self._ai_name())
+            panel.addView(field, Linear.LayoutParams(-1, dp(48)))
+
+            always_button = Text(activity)
+            always_button.setTextColor(_i32(0xFFD9FFF8))
+            always_button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16)
+            always_button.setGravity(17)
+            always_button.setPadding(dp(12), dp(14), dp(12), dp(14))
+            always_button.setBackgroundColor(_i32(0xFF15313A))
+            always_lp = Linear.LayoutParams(-1, -2)
+            always_lp.topMargin = dp(10)
+            always_lp.bottomMargin = dp(8)
+            panel.addView(always_button, always_lp)
+
+            def refresh_always_button():
+                state = "ВКЛ" if bool(self.get_setting("nc_ai_always_listen", False)) else "ВЫКЛ"
+                always_button.setText("🎙 Всегда слушать в приложении  ·  " + state)
+
+            refresh_always_button()
+            class AlwaysListenClick(dynamic_proxy(Click)):
+                def onClick(self_cb, view):
+                    self._ai_set_always_listen(not bool(self.get_setting("nc_ai_always_listen", False)), activity)
+                    refresh_always_button()
+            always_button.setOnClickListener(AlwaysListenClick())
+
+            def add_option(label, index):
+                option = Text(activity)
+                option.setText(label)
+                option.setTextColor(Color.WHITE)
+                option.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14)
+                option.setGravity(16)
+                option.setPadding(dp(12), dp(11), dp(12), dp(11))
+                option.setBackgroundColor(_i32(0xFF171C25))
+                option_lp = Linear.LayoutParams(-1, -2)
+                option_lp.bottomMargin = dp(5)
+                panel.addView(option, option_lp)
+                class OptionClick(dynamic_proxy(Click)):
+                    def onClick(self_cb, view):
+                        self._ai_toggle_preference(index, activity)
+                option.setOnClickListener(OptionClick())
+
+            add_option("Характер / Стиль: " + str(self.get_setting("nc_ai_style", "Краткий")), 1)
+            add_option("Отклик на имя голосом: " + ("ВКЛ" if self.get_setting("nc_ai_voice_wake", True) else "ВЫКЛ"), 2)
+            add_option("Жест свайпа справа: " + ("ВКЛ" if self.get_setting("nc_ai_edge_gesture", True) else "ВЫКЛ"), 3)
+
             class SaveName(dynamic_proxy(Button)):
-                def onClick(self_cb,dialog,which): self.set_setting("nc_ai_name",str(field.getText()).strip() or "Володя")
-            builder=Builder(activity).setTitle("Настройки ИИ").setView(field).setPositiveButton("Сохранить имя",SaveName()).setNeutralButton("Очистить историю",dynamic_proxy(Button,{"onClick":lambda _p,_d,_w:(self._ai_save_history([]),self._toast("История очищена"))})).setNegativeButton("Закрыть",None)
-            builder.setItems(["Характер / Стиль: " + str(self.get_setting("nc_ai_style", "Краткий")), "Отклик на имя голосом: " + ("ВКЛ" if self.get_setting("nc_ai_voice_wake", True) else "ВЫКЛ"), "Жест свайпа справа: " + ("ВКЛ" if self.get_setting("nc_ai_edge_gesture", True) else "ВЫКЛ"), "Всегда слушать в приложении: " + ("ВКЛ" if self.get_setting("nc_ai_always_listen", False) else "ВЫКЛ")], dynamic_proxy(jclass("android.content.DialogInterface$OnClickListener"), {"onClick":lambda _p,_d,which:self._ai_toggle_preference(int(which),activity)})).show()
-        except Exception: pass
+                def onClick(self_cb, dialog, which):
+                    self.set_setting("nc_ai_name", str(field.getText()).strip() or "Володя")
+            class ClearAIHistory(dynamic_proxy(Button)):
+                def onClick(self_cb, dialog, which):
+                    self._ai_save_history([])
+                    self._toast("История очищена")
+            Builder(activity).setTitle("Настройки ИИ").setView(panel).setPositiveButton("Сохранить имя", SaveName()).setNeutralButton("Очистить историю", ClearAIHistory()).setNegativeButton("Закрыть", None).show()
+        except Exception as exc:
+            self._toast("Не удалось открыть настройки ИИ: " + str(exc), error=True)
+
+    def _ai_set_always_listen(self, enabled, activity=None):
+        enabled = bool(enabled)
+        self.set_setting("nc_ai_always_listen", enabled)
+        if enabled:
+            activity = activity or getattr(self, "_ai_lifecycle_activity", None) or self._get_active_activity()[0]
+            if activity is not None:
+                self._ai_lifecycle_activity = activity
+                self._ai_app_foreground = True
+                self._ai_start_speech(activity, None, always_listen=True)
+        else:
+            self._ai_stop_speech()
+        return enabled
 
     def _ai_toggle_preference(self, which, activity=None):
         if which == 0:
+            self._ai_set_always_listen(not bool(self.get_setting("nc_ai_always_listen", False)), activity)
+        elif which == 1:
             styles = ["Деловой", "Краткий", "С юмором / Сленг", "Переводчик"]
             current = str(self.get_setting("nc_ai_style", "Краткий"))
             self.set_setting("nc_ai_style", styles[(styles.index(current) + 1) % len(styles)] if current in styles else styles[0])
-        elif which == 1:
-            self.set_setting("nc_ai_voice_wake", not bool(self.get_setting("nc_ai_voice_wake", True)))
         elif which == 2:
-            self.set_setting("nc_ai_edge_gesture", not bool(self.get_setting("nc_ai_edge_gesture", True)))
+            self.set_setting("nc_ai_voice_wake", not bool(self.get_setting("nc_ai_voice_wake", True)))
         elif which == 3:
-            enabled = not bool(self.get_setting("nc_ai_always_listen", False))
-            self.set_setting("nc_ai_always_listen", enabled)
-            if enabled:
-                activity = getattr(self, "_ai_lifecycle_activity", None) or self._get_active_activity()[0]
-                if activity is not None:
-                    self._ai_lifecycle_activity = activity
-                    self._ai_app_foreground = True
-                    self._ai_start_speech(activity, None, always_listen=True)
-            elif not enabled:
-                self._ai_stop_speech()
+            self.set_setting("nc_ai_edge_gesture", not bool(self.get_setting("nc_ai_edge_gesture", True)))
         if activity is not None:
             self._ai_settings(activity)
 
@@ -820,7 +893,10 @@ class CoreAI:
                 self._ai_finish_lasso(activity,bitmap,overlay,rect,float(getattr(self,"_ai_capture_scale",1.0)))
                 return True
             return True
-        lasso.setOnTouchListener(dynamic_proxy(OnTouchListener,{"onTouch":touch})); overlay.addView(lasso,FrameLayout.LayoutParams(-1,-1))
+        class LassoTouchListener(dynamic_proxy(OnTouchListener)):
+            def onTouch(self_cb, view, event):
+                return touch(None, view, event)
+        lasso.setOnTouchListener(LassoTouchListener()); overlay.addView(lasso,FrameLayout.LayoutParams(-1,-1))
         preview = jclass("android.widget.ImageView")(activity); preview.setScaleType(jclass("android.widget.ImageView$ScaleType").FIT_CENTER); preview.setBackgroundColor(_i32(0xCC151720))
         preview_lp=FrameLayout.LayoutParams(int(132*density),int(92*density),Gravity.BOTTOM|Gravity.RIGHT); preview_lp.rightMargin=int(14*density); preview_lp.bottomMargin=int(14*density); overlay.addView(preview,preview_lp)
         def update_preview():
@@ -838,7 +914,10 @@ class CoreAI:
                 if int(event.getActionMasked()) in (0,1,2): update_preview()
             except Exception: pass
             return consumed
-        lasso.setOnTouchListener(dynamic_proxy(OnTouchListener,{"onTouch":touch_with_preview})); update_preview()
+        class LassoPreviewTouchListener(dynamic_proxy(OnTouchListener)):
+            def onTouch(self_cb, view, event):
+                return touch_with_preview(None, view, event)
+        lasso.setOnTouchListener(LassoPreviewTouchListener()); update_preview()
         cancel=TextView(activity); cancel.setText("✕"); cancel.setTextSize(22); cancel.setTextColor(Color.WHITE); cancel.setGravity(17); cancel.setBackgroundColor(_i32(0x66303038)); cancel.setOnClickListener(self._ai_click_listener(lambda:self._ai_close_sheet(activity,overlay))); lp=FrameLayout.LayoutParams(int(48*density),int(48*density),Gravity.TOP|Gravity.RIGHT); overlay.addView(cancel,lp); decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_overlay=overlay
 
     def _ai_finish_lasso(self, activity, bitmap, overlay, rect, scale):
@@ -900,7 +979,10 @@ class CoreAI:
                 owner._ai_start_speech(activity, None, menu_wake=menu_wake, always_listen=always_listen)
             try:
                 delay = 450 if always_listen else 300
-                activity.getWindow().getDecorView().postDelayed(dynamic_proxy(jclass("java.lang.Runnable"), {"run": lambda _p: restart()}), delay)
+                class RestartWake(dynamic_proxy(jclass("java.lang.Runnable"))):
+                    def run(self_cb):
+                        restart()
+                activity.getWindow().getDecorView().postDelayed(RestartWake(), delay)
             except Exception:
                 pass
 
