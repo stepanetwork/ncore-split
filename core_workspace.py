@@ -190,6 +190,7 @@ class CoreWorkspace:
                 edge_layer.getParent().removeView(edge_layer)
             self._ai_edge_layer = None
             self._ai_edge_decor = None
+            self._ai_restore_window_callback()
         except Exception:
             pass
         for mod in list(self.loaded_modules.values()):
@@ -744,6 +745,16 @@ class CoreWorkspace:
                     if activity is not None:
                         self._ai_install_edge_gesture(activity)
                         self._ai_install_input_double_tap(activity)
+                        if self.hub_menu_open and bool(self.get_setting("nc_ai_voice_wake", True)):
+                            if bool(getattr(self, "_ai_voice_permission_pending", False)):
+                                try:
+                                    if int(activity.checkSelfPermission("android.permission.RECORD_AUDIO")) == 0:
+                                        self._ai_voice_permission_pending = False
+                                        self._ai_start_menu_wake()
+                                except Exception:
+                                    pass
+                            elif getattr(self, "_ai_recognizer", None) is None:
+                                self._ai_start_menu_wake()
                 except Exception:
                     pass
                 self._scan_active_chat()

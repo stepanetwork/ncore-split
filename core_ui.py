@@ -106,9 +106,13 @@ class CoreUI:
                 pass
 
             sb_h = self._get_status_bar_height(activity, decor_view, dp)
+            try:
+                nav_h = self._get_navigation_bar_height(activity, dp)
+            except Exception:
+                nav_h = dp(24)
             safe_top = sb_h + dp(8)
-            safe_bot = dp(24)
-            avail_h = max(dp(520), sh - safe_top - safe_bot)
+            safe_bot = max(dp(8), nav_h)
+            avail_h = max(dp(1), sh - safe_top - safe_bot)
             grid_w = min(sw - dp(22), dp(366))
             gap = dp(8)
 
@@ -208,6 +212,10 @@ class CoreUI:
                     return
                 menu_state["closing"] = True
                 menu_state["alive"] = False
+                try:
+                    self._ai_stop_speech()
+                except Exception:
+                    pass
                 try:
                     self._cancel_neon_spot_layer(neon_spots)
                     animator = menu_state.get("glow_animator")
@@ -1041,18 +1049,13 @@ class CoreUI:
             dashboard.setPadding(dp(14), dp(6), dp(14), dp(2))
             dashboard.setClipChildren(False)
             dashboard.setClipToPadding(False)
-            dashboard_scroll = ScrollView(activity)
-            dashboard_scroll.setVerticalScrollBarEnabled(False)
-            dashboard_scroll.setFillViewport(True)
-            dashboard_scroll.setClipChildren(False)
-            dashboard_scroll.setClipToPadding(False)
-            dashboard_scroll.addView(dashboard)
+            dashboard.setLayoutParams(FrameLayout.LayoutParams(-1, -1))
             neon_spots = self._create_neon_spot_layer(activity, dp, -1, -1)
             if neon_spots is not None:
                 bento_stage.addView(neon_spots, FrameLayout.LayoutParams(-1, -1))
-            bento_stage.addView(dashboard_scroll, FrameLayout.LayoutParams(-1, -1))
+            bento_stage.addView(dashboard, FrameLayout.LayoutParams(-1, -1))
             if neon_spots is not None:
-                dashboard_scroll.bringToFront()
+                dashboard.bringToFront()
             dashboard_tiles = []
             parallax_controller = None
 
@@ -1112,7 +1115,7 @@ class CoreUI:
                 row.setGravity(Gravity.TOP)
                 row.setClipChildren(False)
                 row.setClipToPadding(False)
-                lp = LinearLayout.LayoutParams(-1, dp(height_dp))
+                lp = LinearLayout.LayoutParams(-1, 0, 1.0)
                 lp.bottomMargin = dp(8)
                 dashboard.addView(row, lp)
                 for index, card in enumerate((left, right)):
@@ -1267,7 +1270,7 @@ class CoreUI:
             status_card.addView(banner)
             self._bento_announcement_view = banner
             self._bento_connection_view = connection
-            status_lp = LinearLayout.LayoutParams(-1, dp(int(107 * layout_scale)))
+            status_lp = LinearLayout.LayoutParams(-1, 0, 1.0)
             status_lp.bottomMargin = dp(7)
             dashboard.addView(status_card, status_lp)
             def _ping_worker():
@@ -1399,9 +1402,11 @@ class CoreUI:
                 button = TextView(activity)
                 button.setText(label)
                 button.setTextColor(Color.WHITE)
-                button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
+                button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
                 button.setGravity(Gravity.CENTER)
-                button.setPadding(dp(9), dp(7), dp(9), dp(7))
+                button.setSingleLine(True)
+                button.setMaxLines(1)
+                button.setPadding(dp(5), dp(3), dp(5), dp(3))
                 glass = self._make_liquid_glass_bg(dp, 12, False, 10)
                 if glass is not None: button.setBackground(glass)
                 class AIButtonClick(dynamic_proxy(OnClickListener)):
@@ -1410,11 +1415,11 @@ class CoreUI:
                 button.setOnClickListener(AIButtonClick())
                 try: self._attach_liquid_press(button)
                 except Exception: self._attach_spring_touch(button)
-                lp = LinearLayout.LayoutParams(0, dp(34), 1.0)
+                lp = LinearLayout.LayoutParams(0, dp(30), 1.0)
                 lp.rightMargin = dp(5)
                 ai_actions.addView(button, lp)
-            _ai_button("✨  Чат", lambda: self._ai_open_chat(activity))
-            _ai_button("✂️  Выделить экран", lambda: self._ai_select_screen(activity))
+            _ai_button("✨ Чат", lambda: self._ai_open_chat(activity))
+            _ai_button("✂️ Экран", lambda: self._ai_select_screen(activity))
             promo.addView(ai_actions)
 
             # 7. Workspace, confirmed cache cleanup and close.
@@ -1447,7 +1452,7 @@ class CoreUI:
             bottom_spacer = View(activity)
             bottom_spacer.setClickable(True)
             bottom_spacer.setBackgroundColor(Color.TRANSPARENT)
-            bottom_spacer.setLayoutParams(LinearLayout.LayoutParams(-1, dp(22)))
+            bottom_spacer.setLayoutParams(LinearLayout.LayoutParams(-1, 0))
             class BottomSpacerClick(dynamic_proxy(OnClickListener)):
                 def onClick(self_cb, view):
                     _close_menu()
@@ -1508,6 +1513,11 @@ class CoreUI:
                     except Exception:
                         pass
             menu_overlay.animate().alpha(1.0).setDuration(260).setInterpolator(smooth_open).withLayer().withEndAction(_MenuIntroEnd()).start()
+            if bool(self.get_setting("nc_ai_voice_wake", True)):
+                try:
+                    self._ai_start_menu_wake()
+                except Exception:
+                    pass
             class _FlyBentoTiles(dynamic_proxy(Runnable)):
                 def run(self_r):
                     try:

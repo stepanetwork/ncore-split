@@ -130,52 +130,142 @@ class CoreAI:
         return False
 
     def _ai_install_edge_gesture(self, activity):
+        """Install a Window.Callback wrapper so Telegram chat lists cannot consume the edge swipe first."""
         try:
-            decor = activity.getWindow().getDecorView()
-            if getattr(self, "_ai_edge_decor", None) is decor:
+            window = activity.getWindow()
+            if getattr(self, "_ai_window", None) is window and getattr(self, "_ai_window_callback", None) is not None:
                 return
+            self._ai_restore_window_callback()
+            WindowCallback = jclass("android.view.Window$Callback")
             MotionEvent = jclass("android.view.MotionEvent")
-            Touch = jclass("android.view.View$OnTouchListener")
             dm = activity.getResources().getDisplayMetrics()
             density = float(dm.density)
+            screen_w = int(dm.widthPixels)
+            screen_h = int(dm.heightPixels)
             state = {"x": 0.0, "y": 0.0, "t": 0, "armed": False, "shown": False}
+            original = window.getCallback()
             owner = self
-            class EdgeTouch(dynamic_proxy(Touch)):
-                def onTouch(self_cb, view, event):
+
+            def delegate(name, *args):
+                method = getattr(original, name, None) if original is not None else None
+                if method is None:
+                    return None
+                try:
+                    return method(*args)
+                except Exception:
+                    return None
+
+            class WindowCallbackProxy(dynamic_proxy(WindowCallback)):
+                def dispatchTouchEvent(self_cb, event):
                     try:
                         action = int(event.getActionMasked())
-                        x, y = float(event.getRawX()), float(event.getRawY())
+                        x = float(event.getRawX())
+                        y = float(event.getRawY())
                         now = int(time.monotonic() * 1000)
-                        if action == 0:
-                            state.update(x=x, y=y, t=now, armed=(y < float(dm.heightPixels) * .35 and x >= float(dm.widthPixels) - 12*density), shown=False)
-                            return False
-                        if state["armed"] and action == 2:
+                        edge = screen_w - int(30.0 * density)
+                        if action == MotionEvent.ACTION_DOWN:
+                            state.update(x=x, y=y, t=now, armed=(x >= edge and y <= screen_h * 0.35), shown=False)
+                        elif state["armed"] and action == MotionEvent.ACTION_MOVE:
                             dx = x - state["x"]
-                            if dx < -45*density and not state["shown"]:
+                            if dx <= -int(40.0 * density) and not state["shown"]:
                                 try:
-                                    from android.view import HapticFeedbackConstants
-                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    owner._ai_vibrate(activity)
                                 except Exception:
-                                    try: view.performHapticFeedback(3)
-                                    except Exception: pass
+                                    pass
                                 owner._ai_show_edge_drop(activity, state["y"])
                                 state["shown"] = True
-                            return False
-                        if state["armed"] and action in (1, 3):
-                            if state["shown"]:
+                        elif state["armed"] and action in (MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL):
+                            if state["shown"] and action == MotionEvent.ACTION_UP:
                                 held = now - state["t"]
                                 owner._ai_remove_edge_drop()
-                                if held >= 350: owner._ai_select_screen(activity)
-                                else: owner._ai_open_chat(activity)
+                                if held >= 350:
+                                    owner._ai_select_screen(activity)
+                                else:
+                                    owner._ai_open_chat(activity)
+                            elif state["shown"]:
+                                owner._ai_remove_edge_drop()
                             state["armed"] = False
                     except Exception:
                         pass
-                    return False
-            self._ai_edge_listener = EdgeTouch()
-            decor.setOnTouchListener(self._ai_edge_listener)
-            self._ai_edge_decor = decor
+                    return delegate("dispatchTouchEvent", event)
+
+                def dispatchKeyEvent(self_cb, event):
+                    return delegate("dispatchKeyEvent", event)
+                def dispatchKeyShortcutEvent(self_cb, event):
+                    return delegate("dispatchKeyShortcutEvent", event)
+                def dispatchTrackballEvent(self_cb, event):
+                    return delegate("dispatchTrackballEvent", event)
+                def dispatchGenericMotionEvent(self_cb, event):
+                    return delegate("dispatchGenericMotionEvent", event)
+                def dispatchPopulateAccessibilityEvent(self_cb, event):
+                    return delegate("dispatchPopulateAccessibilityEvent", event)
+                def onCreatePanelView(self_cb, feature_id):
+                    return delegate("onCreatePanelView", feature_id)
+                def onCreatePanelMenu(self_cb, feature_id, menu):
+                    return delegate("onCreatePanelMenu", feature_id, menu)
+                def onPreparePanel(self_cb, feature_id, view, menu):
+                    return delegate("onPreparePanel", feature_id, view, menu)
+                def onMenuOpened(self_cb, feature_id, menu):
+                    return delegate("onMenuOpened", feature_id, menu)
+                def onMenuItemSelected(self_cb, feature_id, item):
+                    return delegate("onMenuItemSelected", feature_id, item)
+                def onWindowAttributesChanged(self_cb, attrs):
+                    return delegate("onWindowAttributesChanged", attrs)
+                def onContentChanged(self_cb):
+                    return delegate("onContentChanged")
+                def onWindowFocusChanged(self_cb, has_focus):
+                    return delegate("onWindowFocusChanged", has_focus)
+                def onAttachedToWindow(self_cb):
+                    return delegate("onAttachedToWindow")
+                def onDetachedFromWindow(self_cb):
+                    return delegate("onDetachedFromWindow")
+                def onPanelClosed(self_cb, feature_id, menu):
+                    return delegate("onPanelClosed", feature_id, menu)
+                def onSearchRequested(self_cb, *args):
+                    return delegate("onSearchRequested", *args)
+                def onWindowStartingActionMode(self_cb, *args):
+                    return delegate("onWindowStartingActionMode", *args)
+                def onActionModeStarted(self_cb, mode):
+                    return delegate("onActionModeStarted", mode)
+                def onActionModeFinished(self_cb, mode):
+                    return delegate("onActionModeFinished", mode)
+
+            callback = WindowCallbackProxy()
+            window.setCallback(callback)
+            self._ai_window = window
+            self._ai_orig_callback = original
+            self._ai_window_callback = callback
+            self._ai_edge_state = state
         except Exception:
-            pass
+            try:
+                self._ai_restore_window_callback()
+            except Exception:
+                pass
+
+    def _ai_restore_window_callback(self):
+        window = getattr(self, "_ai_window", None)
+        original = getattr(self, "_ai_orig_callback", None)
+        current = getattr(self, "_ai_window_callback", None)
+        if window is not None and original is not None:
+            try:
+                if current is None or window.getCallback() == current:
+                    window.setCallback(original)
+            except Exception:
+                pass
+        self._ai_window = None
+        self._ai_orig_callback = None
+        self._ai_window_callback = None
+        self._ai_edge_state = None
+
+    def _ai_vibrate(self, activity):
+        try:
+            vibrator = activity.getSystemService("vibrator")
+            vibrator.vibrate(10)
+        except Exception:
+            try:
+                activity.getWindow().getDecorView().performHapticFeedback(3)
+            except Exception:
+                pass
 
     def _ai_show_edge_drop(self, activity, y):
         try:
@@ -353,12 +443,12 @@ class CoreAI:
             except Exception: pass
         self._ai_glow_animators = []
         self._ai_remove_edge_drop()
+        self._ai_stop_speech()
         try:
-            if bool(self.get_setting("nc_ai_voice_wake", False)):
+            if bool(self.hub_menu_open) and bool(self.get_setting("nc_ai_voice_wake", True)):
                 self._ai_start_menu_wake()
         except Exception:
             pass
-        self._ai_stop_speech()
 
     def _ai_settings(self, activity):
         try:
@@ -367,7 +457,7 @@ class CoreAI:
             class SaveName(dynamic_proxy(Button)):
                 def onClick(self_cb,dialog,which): self.set_setting("nc_ai_name",str(field.getText()).strip() or "Володя")
             builder=Builder(activity).setTitle("Настройки ИИ").setView(field).setPositiveButton("Сохранить имя",SaveName()).setNeutralButton("Очистить историю",dynamic_proxy(Button,{"onClick":lambda _p,_d,_w:(self._ai_save_history([]),self._toast("История очищена"))})).setNegativeButton("Закрыть",None)
-            builder.setItems(["Характер / Стиль: " + str(self.get_setting("nc_ai_style", "Краткий")), "Отклик на имя голосом: " + ("ВКЛ" if self.get_setting("nc_ai_voice_wake", False) else "ВЫКЛ"), "Жест свайпа справа: " + ("ВКЛ" if self.get_setting("nc_ai_edge_gesture", True) else "ВЫКЛ")], dynamic_proxy(jclass("android.content.DialogInterface$OnClickListener"), {"onClick":lambda _p,_d,which:self._ai_toggle_preference(int(which),activity)})).show()
+            builder.setItems(["Характер / Стиль: " + str(self.get_setting("nc_ai_style", "Краткий")), "Отклик на имя голосом: " + ("ВКЛ" if self.get_setting("nc_ai_voice_wake", True) else "ВЫКЛ"), "Жест свайпа справа: " + ("ВКЛ" if self.get_setting("nc_ai_edge_gesture", True) else "ВЫКЛ")], dynamic_proxy(jclass("android.content.DialogInterface$OnClickListener"), {"onClick":lambda _p,_d,which:self._ai_toggle_preference(int(which),activity)})).show()
         except Exception: pass
 
     def _ai_toggle_preference(self, which, activity=None):
@@ -376,7 +466,7 @@ class CoreAI:
             current = str(self.get_setting("nc_ai_style", "Краткий"))
             self.set_setting("nc_ai_style", styles[(styles.index(current) + 1) % len(styles)] if current in styles else styles[0])
         elif which == 1:
-            self.set_setting("nc_ai_voice_wake", not bool(self.get_setting("nc_ai_voice_wake", False)))
+            self.set_setting("nc_ai_voice_wake", not bool(self.get_setting("nc_ai_voice_wake", True)))
         elif which == 2:
             self.set_setting("nc_ai_edge_gesture", not bool(self.get_setting("nc_ai_edge_gesture", True)))
         if activity is not None:
@@ -502,34 +592,94 @@ class CoreAI:
             overlay.removeAllViews(); overlay.setBackgroundColor(0x55000000); lp=FrameLayout.LayoutParams(-1,int(290*density),Gravity.BOTTOM); overlay.addView(sheet,lp); sheet.setTranslationY(float(40*density)); sheet.animate().translationY(0.0).setDuration(220).start()
         except Exception as exc:self._toast("Не удалось подготовить фрагмент: "+str(exc),error=True)
 
-    def _ai_start_speech(self, activity, field=None):
+    def _ai_start_speech(self, activity, field=None, menu_wake=False):
         try:
-            SpeechRecognizer=jclass("android.speech.SpeechRecognizer"); Intent=jclass("android.content.Intent"); RecognizerIntent=jclass("android.speech.RecognizerIntent"); Listener=jclass("android.speech.RecognitionListener"); self._ai_stop_speech(); recognizer=SpeechRecognizer.createSpeechRecognizer(activity); self._ai_recognizer=recognizer; self._ai_speech_field=field
-            class Recognition(dynamic_proxy(Listener)):
-                def onReadyForSpeech(self_cb,params): pass
-                def onBeginningOfSpeech(self_cb): pass
-                def onRmsChanged(self_cb,value): pass
-                def onBufferReceived(self_cb,buffer): pass
-                def onEndOfSpeech(self_cb): pass
-                def onError(self_cb,error): pass
-                def onResults(self_cb,bundle):
-                    try:
-                        matches=bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        if matches and field is not None: field.setText(str(matches.get(0)))
-                    except Exception: pass
-                def onPartialResults(self_cb,bundle):
-                    try:
-                        matches=bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        if not matches:return
-                        phrase=str(matches.get(0)); name=self._ai_name().lower(); idx=phrase.lower().find(name)
-                        if idx>=0:
-                            remainder=phrase[idx+len(name):].strip(" ,.!?")
-                            try: self._ai_open_chat(activity,remainder)
-                            except Exception: pass
-                    except Exception: pass
-                def onEvent(self_cb,event,params): pass
-            recognizer.setRecognitionListener(Recognition()); intent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH); intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,True); recognizer.startListening(intent)
-        except Exception as exc:self._toast("Голосовой ввод недоступен: "+str(exc),error=True)
+            permission = "android.permission.RECORD_AUDIO"
+            if int(activity.checkSelfPermission(permission)) != 0:
+                if not bool(getattr(self, "_ai_voice_permission_pending", False)):
+                    activity.requestPermissions([permission], 9042)
+                    self._ai_voice_permission_pending = True
+                    self._toast("Разрешите доступ к микрофону для активации по имени «Володя»")
+                return
+            self._ai_voice_permission_pending = False
+        except Exception as exc:
+            self._toast("Не удалось проверить доступ к микрофону: " + str(exc), error=True)
+            return
+
+        owner = self
+        def restart_menu_wake():
+            if (not menu_wake or not bool(owner.hub_menu_open)
+                    or not bool(owner.get_setting("nc_ai_voice_wake", True))
+                    or getattr(owner, "_ai_overlay", None) is not None):
+                return
+            def restart():
+                owner._ai_start_speech(activity, None, True)
+            try:
+                activity.getWindow().getDecorView().postDelayed(dynamic_proxy(jclass("java.lang.Runnable"), {"run": lambda _p: restart()}), 300)
+            except Exception:
+                pass
+
+        def start_on_ui():
+            try:
+                SpeechRecognizer = jclass("android.speech.SpeechRecognizer")
+                Intent = jclass("android.content.Intent")
+                RecognizerIntent = jclass("android.speech.RecognizerIntent")
+                Listener = jclass("android.speech.RecognitionListener")
+                self._ai_stop_speech()
+                recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
+                self._ai_recognizer = recognizer
+                self._ai_speech_field = field
+                owner = self
+
+                restart_later = restart_menu_wake
+
+                class Recognition(dynamic_proxy(Listener)):
+                    def onReadyForSpeech(self_cb, params): pass
+                    def onBeginningOfSpeech(self_cb): pass
+                    def onRmsChanged(self_cb, value): pass
+                    def onBufferReceived(self_cb, buffer): pass
+                    def onEndOfSpeech(self_cb): restart_later()
+                    def onError(self_cb, error): restart_later()
+                    def onResults(self_cb, bundle):
+                        try:
+                            matches = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            if matches and field is not None:
+                                field.setText(str(matches.get(0)))
+                        except Exception:
+                            pass
+                    def onPartialResults(self_cb, bundle):
+                        try:
+                            matches = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            if not matches:
+                                return
+                            phrase = str(matches.get(0))
+                            name = owner._ai_name().lower()
+                            idx = phrase.lower().find(name)
+                            if idx >= 0:
+                                remainder = phrase[idx + len(name):].strip(" ,.!?")
+                                owner._ai_stop_speech()
+                                owner._ai_open_chat(activity, remainder)
+                        except Exception:
+                            pass
+                    def onEvent(self_cb, event, params): pass
+
+                recognizer.setRecognitionListener(Recognition())
+                intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, True)
+                recognizer.startListening(intent)
+            except Exception as exc:
+                if menu_wake:
+                    restart_menu_wake()
+                else:
+                    owner = self
+                    owner._toast("Голосовой ввод недоступен: " + str(exc), error=True)
+
+        try:
+            activity.runOnUiThread(start_on_ui)
+        except Exception:
+            start_on_ui()
 
     def _ai_stop_speech(self):
         recognizer=getattr(self,"_ai_recognizer",None)
@@ -554,10 +704,12 @@ class CoreAI:
 
     def _ai_start_menu_wake(self):
         activity = self._get_active_activity()[0]
-        if activity is None or not bool(self.get_setting("nc_ai_voice_wake", False)):
+        if activity is None or not bool(self.get_setting("nc_ai_voice_wake", True)):
+            return
+        if getattr(self, "_ai_recognizer", None) is not None:
             return
         try:
-            self._ai_start_speech(activity, None)
+            self._ai_start_speech(activity, None, True)
         except Exception:
             pass
 
