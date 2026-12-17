@@ -1404,7 +1404,10 @@ class CoreUI:
                 button.setPadding(dp(9), dp(7), dp(9), dp(7))
                 glass = self._make_liquid_glass_bg(dp, 12, False, 10)
                 if glass is not None: button.setBackground(glass)
-                button.setOnClickListener(dynamic_proxy(OnClickListener, {"onClick": lambda _p, _v: callback()}))
+                class AIButtonClick(dynamic_proxy(OnClickListener)):
+                    def onClick(self_cb, view):
+                        callback()
+                button.setOnClickListener(AIButtonClick())
                 try: self._attach_liquid_press(button)
                 except Exception: self._attach_spring_touch(button)
                 lp = LinearLayout.LayoutParams(0, dp(34), 1.0)

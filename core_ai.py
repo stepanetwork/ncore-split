@@ -232,6 +232,13 @@ class CoreAI:
         except Exception:
             pass
 
+    def _ai_click_listener(self, callback):
+        Click = jclass("android.view.View$OnClickListener")
+        class ClickHandler(dynamic_proxy(Click)):
+            def onClick(self_cb, view):
+                callback()
+        return ClickHandler()
+
     def _ai_open_chat(self, activity=None, initial_prompt=""):
         activity = activity or self._get_active_activity()[0]
         if activity is None:
@@ -291,7 +298,7 @@ class CoreAI:
             content.addView(title)
             top = LinearLayout(activity); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.RIGHT)
             def button(label, callback):
-                v=TextView(activity); v.setText(label); v.setTextColor(Color.WHITE); v.setTextSize(16); v.setGravity(Gravity.CENTER); v.setPadding(dp(10),dp(4),dp(10),dp(4)); v.setOnClickListener(dynamic_proxy(OnClickListener, {"onClick":lambda _p,_v:callback()})); top.addView(v)
+                v=TextView(activity); v.setText(label); v.setTextColor(Color.WHITE); v.setTextSize(16); v.setGravity(Gravity.CENTER); v.setPadding(dp(10),dp(4),dp(10),dp(4)); v.setOnClickListener(self._ai_click_listener(callback)); top.addView(v)
             button("✂️", lambda:self._ai_select_screen(activity)); button("⚙", lambda:self._ai_settings(activity)); button("✕", lambda:self._ai_close_sheet(activity, overlay))
             content.addView(top)
             scroll = ScrollView(activity); scroll.setFillViewport(False)
@@ -304,14 +311,14 @@ class CoreAI:
                 if role=="assistant":
                     actions=LinearLayout(activity); actions.setOrientation(LinearLayout.HORIZONTAL)
                     for text,fn in (("📋 Копировать",lambda value=value:self._ai_copy(value)),("📤 В чат",lambda value=value:self._ai_share_to_chat(value, activity))):
-                        act=TextView(activity); act.setText(text); act.setTextColor(0xFF8DF8ED); act.setTextSize(11); act.setPadding(dp(8),dp(3),dp(10),dp(6)); act.setOnClickListener(dynamic_proxy(OnClickListener,{"onClick":lambda _p,_v,fn=fn:fn()})); actions.addView(act)
+                        act=TextView(activity); act.setText(text); act.setTextColor(0xFF8DF8ED); act.setTextSize(11); act.setPadding(dp(8),dp(3),dp(10),dp(6)); act.setOnClickListener(self._ai_click_listener(fn)); actions.addView(act)
                     transcript.addView(actions)
             for item in history[-20:]: append_message(str(item.get("role","user")), str(item.get("content","")))
             entryrow=LinearLayout(activity); entryrow.setOrientation(LinearLayout.HORIZONTAL); entryrow.setGravity(Gravity.CENTER_VERTICAL)
             field=EditText(activity); field.setSingleLine(False); field.setHint("Спросите " + self._ai_name() + "…"); field.setTextColor(Color.WHITE); field.setHintTextColor(0xFF8E8E98); field.setTextSize(14); field.setBackgroundColor(0x332FFFFFFF); field.setPadding(dp(12),dp(8),dp(12),dp(8));
             if initial_prompt: field.setText(str(initial_prompt))
             entryrow.addView(field, LinearLayout.LayoutParams(0,dp(48),1.0))
-            mic=TextView(activity); mic.setText("🎙"); mic.setTextSize(19); mic.setGravity(Gravity.CENTER); mic.setPadding(dp(10),0,dp(10),0); mic.setOnClickListener(dynamic_proxy(OnClickListener,{"onClick":lambda _p,_v:self._ai_start_speech(activity,field)})); entryrow.addView(mic)
+            mic=TextView(activity); mic.setText("🎙"); mic.setTextSize(19); mic.setGravity(Gravity.CENTER); mic.setPadding(dp(10),0,dp(10),0); mic.setOnClickListener(self._ai_click_listener(lambda:self._ai_start_speech(activity,field))); entryrow.addView(mic)
             send=TextView(activity); send.setText("➤"); send.setTextSize(22); send.setTextColor(0xFF00D2B8); send.setGravity(Gravity.CENTER); send.setPadding(dp(10),0,dp(4),0); entryrow.addView(send)
             def send_prompt(_p=None,_v=None):
                 prompt=str(field.getText()).strip()
@@ -327,7 +334,7 @@ class CoreAI:
                     try: activity.runOnUiThread(update)
                     except Exception: update()
                 self._ai_post(prompt,history=history[:-1],callback=finished)
-            send.setOnClickListener(dynamic_proxy(OnClickListener,{"onClick":send_prompt})); entryrow.setPadding(0,dp(8),0,0); content.addView(entryrow)
+            send.setOnClickListener(self._ai_click_listener(send_prompt)); entryrow.setPadding(0,dp(8),0,0); content.addView(entryrow)
             frame_lp=FrameLayout.LayoutParams(-1, int(activity.getResources().getDisplayMetrics().heightPixels*0.72), Gravity.BOTTOM); overlay.addView(sheet,frame_lp)
             decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_overlay=overlay; self._ai_sheet=sheet; self._ai_history_runtime=history
             sheet.setTranslationY(float(dp(80))); sheet.animate().translationY(0.0).setDuration(260).start()
@@ -462,7 +469,7 @@ class CoreAI:
             except Exception: pass
             return consumed
         lasso.setOnTouchListener(dynamic_proxy(OnTouchListener,{"onTouch":touch_with_preview})); update_preview()
-        cancel=TextView(activity); cancel.setText("✕"); cancel.setTextSize(22); cancel.setTextColor(Color.WHITE); cancel.setGravity(17); cancel.setBackgroundColor(0x66303038); cancel.setOnClickListener(dynamic_proxy(OnClickListener,{"onClick":lambda _p,_v:self._ai_close_sheet(activity,overlay)})); lp=FrameLayout.LayoutParams(int(48*density),int(48*density),Gravity.TOP|Gravity.RIGHT); overlay.addView(cancel,lp); decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_overlay=overlay
+        cancel=TextView(activity); cancel.setText("✕"); cancel.setTextSize(22); cancel.setTextColor(Color.WHITE); cancel.setGravity(17); cancel.setBackgroundColor(0x66303038); cancel.setOnClickListener(self._ai_click_listener(lambda:self._ai_close_sheet(activity,overlay))); lp=FrameLayout.LayoutParams(int(48*density),int(48*density),Gravity.TOP|Gravity.RIGHT); overlay.addView(cancel,lp); decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_overlay=overlay
 
     def _ai_finish_lasso(self, activity, bitmap, overlay, rect, scale):
         try:
@@ -484,14 +491,14 @@ class CoreAI:
                         answer=str(data.get("reply","")); result.setText(answer)
                         row=LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL)
                         for label,fn in (("📋 Копировать",lambda:self._ai_copy(answer)),("📤 В чат",lambda:self._ai_share_to_chat(answer, activity))):
-                            button=TextView(activity); button.setText(label); button.setTextColor(0xFF8DF8ED); button.setPadding(int(8*density),int(8*density),int(8*density),int(4*density)); button.setOnClickListener(dynamic_proxy(OnClickListener,{"onClick":lambda _p,_v,fn=fn:fn()})); row.addView(button)
+                            button=TextView(activity); button.setText(label); button.setTextColor(0xFF8DF8ED); button.setPadding(int(8*density),int(8*density),int(8*density),int(4*density)); button.setOnClickListener(self._ai_click_listener(fn)); row.addView(button)
                         sheet.addView(row)
                     try: activity.runOnUiThread(update)
                     except Exception:update()
                 self._ai_post(prompt,image,callback=done)
             for label in ("Перевести","Объясни суть","Оцени подарок","Реши"):
-                chip=TextView(activity); chip.setText(label); chip.setTextColor(0xFF8DF8ED); chip.setTextSize(10); chip.setPadding(int(6*density),int(6*density),int(6*density),int(6*density)); chip.setOnClickListener(dynamic_proxy(OnClickListener,{"onClick":lambda _p,_v,label=label:send_question(label)})); chips.addView(chip)
-            sheet.addView(chips); fieldrow=LinearLayout(activity); fieldrow.setOrientation(LinearLayout.HORIZONTAL); fieldrow.addView(field,LinearLayout.LayoutParams(0,int(48*density),1.0)); send=TextView(activity); send.setText("➤"); send.setTextSize(21); send.setTextColor(0xFF00D2B8); send.setGravity(Gravity.CENTER); fieldrow.addView(send,LinearLayout.LayoutParams(int(44*density),int(48*density))); send.setOnClickListener(dynamic_proxy(OnClickListener,{"onClick":lambda _p,_v:send_question(str(field.getText()).strip())})); sheet.addView(fieldrow)
+                chip=TextView(activity); chip.setText(label); chip.setTextColor(0xFF8DF8ED); chip.setTextSize(10); chip.setPadding(int(6*density),int(6*density),int(6*density),int(6*density)); chip.setOnClickListener(self._ai_click_listener(lambda prompt=label:send_question(prompt))); chips.addView(chip)
+            sheet.addView(chips); fieldrow=LinearLayout(activity); fieldrow.setOrientation(LinearLayout.HORIZONTAL); fieldrow.addView(field,LinearLayout.LayoutParams(0,int(48*density),1.0)); send=TextView(activity); send.setText("➤"); send.setTextSize(21); send.setTextColor(0xFF00D2B8); send.setGravity(Gravity.CENTER); fieldrow.addView(send,LinearLayout.LayoutParams(int(44*density),int(48*density))); send.setOnClickListener(self._ai_click_listener(lambda:send_question(str(field.getText()).strip()))); sheet.addView(fieldrow)
             overlay.removeAllViews(); overlay.setBackgroundColor(0x55000000); lp=FrameLayout.LayoutParams(-1,int(290*density),Gravity.BOTTOM); overlay.addView(sheet,lp); sheet.setTranslationY(float(40*density)); sheet.animate().translationY(0.0).setDuration(220).start()
         except Exception as exc:self._toast("Не удалось подготовить фрагмент: "+str(exc),error=True)
 
