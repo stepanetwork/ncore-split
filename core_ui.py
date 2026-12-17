@@ -85,13 +85,9 @@ class CoreUI:
             menu_overlay = FrameLayout(activity)
             menu_overlay.setClickable(True)
             menu_overlay.setFocusable(True)
-            menu_overlay.setBackgroundColor(_safe_color("#F708080C"))
+            menu_overlay.setBackgroundColor(_safe_color("#F006080C"))
             menu_overlay.setClipChildren(False)
             menu_overlay.setClipToPadding(False)
-            try:
-                menu_overlay.setFrameRate(120.0, 0)
-            except Exception:
-                pass
             menu_overlay.setAlpha(0.0)
             self._add_radial_glow(menu_overlay, activity, dp, sw, sh)
 
@@ -131,10 +127,6 @@ class CoreUI:
             bento_stage.setLayoutParams(stage_lp)
             bento_stage.setClipChildren(False)
             bento_stage.setClipToPadding(False)
-            try:
-                bento_stage.setFrameRate(120.0, 0)
-            except Exception:
-                pass
             bento_stage.setCameraDistance(float(dp(1400)))
 
             def _make_neon_box(init_w, init_h, init_x, init_y, corner_dp=19):
@@ -148,6 +140,7 @@ class CoreUI:
                 shell.setBackground(glass_bg if glass_bg is not None else sh_bg)
                 try:
                     shell.setElevation(float(dp(14)))
+                    shell.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND)
                     shell.setOutlineSpotShadowColor(_safe_color("#33007791"))
                     shell.setOutlineAmbientShadowColor(_safe_color("#3300A896"))
                     shell.setClipToOutline(True)
@@ -166,7 +159,7 @@ class CoreUI:
                 body.setOrientation(LinearLayout.VERTICAL)
                 b_bg = GradientDrawable()
                 b_bg.setShape(GradientDrawable.RECTANGLE)
-                b_bg.setColor(_safe_color("#FF111117"))
+                b_bg.setColor(_safe_color("#C10D1017"))
                 b_bg.setCornerRadius(float(dp(corner_dp - 2)))
                 body.setBackground(b_bg)
                 body.setLayoutParams(FrameLayout.LayoutParams(-1, -1))
@@ -231,7 +224,7 @@ class CoreUI:
                         py = float(tile.getY()) + float(tile.getHeight()) * 0.5
                         dx = (px - float(grid_w) * 0.5) * 1.75
                         dy = (py - float(avail_h) * 0.5) * 1.75
-                        tile.animate().translationX(dx).translationY(dy).scaleX(1.5).scaleY(1.5).alpha(0.0).setDuration(220).setInterpolator(DecelerateInterpolator(1.8)).start()
+                        tile.animate().scaleX(0.92).scaleY(0.92).alpha(0.0).setDuration(180).setInterpolator(DecelerateInterpolator(1.8)).start()
                     except Exception:
                         pass
 
@@ -250,7 +243,11 @@ class CoreUI:
 
                 bento_stage.setPivotX(float(grid_w) * 0.5)
                 bento_stage.setPivotY(0.0)
-                bento_stage.animate().translationY(-float(dp(42))).scaleX(0.28).scaleY(0.10).alpha(0.0).setDuration(240).setInterpolator(smooth_close).start()
+                for tile in dashboard_tiles:
+                    try:
+                        tile.animate().scaleX(0.92).scaleY(0.92).alpha(0.0).setDuration(180).setInterpolator(smooth_close).start()
+                    except Exception:
+                        pass
                 menu_overlay.animate().alpha(0.0).setDuration(200).start()
                 menu_overlay.postDelayed(_RemMenuRun(), 205)
 
@@ -843,7 +840,7 @@ class CoreUI:
             b1_header.setGravity(Gravity.CENTER_VERTICAL)
 
             b1_title = TextView(activity)
-            b1_title.setText(f"nullcore v{__version__}")
+            b1_title.setText(f"nullcore  ·  v{__version__}")
             b1_title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
             b1_title.setTextColor(Color.WHITE)
             b1_title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.8)
@@ -1063,7 +1060,12 @@ class CoreUI:
                 shell.setPadding(dp(10), dp(8), dp(10), dp(8))
                 glass_bg = self._make_glass_background(dp, 14, False)
                 shell.setBackground(glass_bg if glass_bg is not None else _dash_shape("#111117", "#262634", 14))
-                shell.setClipToOutline(True)
+                try:
+                    shell.setElevation(float(dp(8)))
+                    shell.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND)
+                    shell.setClipToOutline(True)
+                except Exception:
+                    pass
                 heading = TextView(activity)
                 heading.setText(title_text)
                 heading.setTextColor(Color.WHITE)
@@ -1377,7 +1379,7 @@ class CoreUI:
             for old_box in (picker_shell, boxAR_shell, boxTR_shell, boxM_shell, box1_shell):
                 old_box.setVisibility(View.GONE)
             menu_overlay.addView(bento_stage)
-            root_group.addView(menu_overlay)
+            root_group.addView(menu_overlay, FrameLayout.LayoutParams(-1, -1))
             menu_overlay.bringToFront()
 
             class _ToggleBentoClick(dynamic_proxy(OnClickListener)):
@@ -1410,7 +1412,15 @@ class CoreUI:
             bento_stage.setPivotY(0.0)
             bento_stage.setAlpha(1.0)
             parallax_controller = self._attach_parallax_controller(activity, [bento_stage], dp)
-            menu_overlay.animate().alpha(1.0).setDuration(260).setInterpolator(smooth_open).start()
+            menu_overlay.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+            class _MenuIntroEnd(dynamic_proxy(Runnable)):
+                def run(self_end):
+                    try:
+                        menu_overlay.setLayerType(View.LAYER_TYPE_NONE, None)
+                        menu_overlay.requestLayout()
+                    except Exception:
+                        pass
+            menu_overlay.animate().alpha(1.0).setDuration(260).setInterpolator(smooth_open).withLayer().withEndAction(_MenuIntroEnd()).start()
             class _FlyBentoTiles(dynamic_proxy(Runnable)):
                 def run(self_r):
                     try:
@@ -1421,16 +1431,23 @@ class CoreUI:
                             dx, dy = (px - cx) * 1.75, (py - cy) * 1.75
                             tile.setPivotX(float(tile.getWidth()) * 0.5)
                             tile.setPivotY(float(tile.getHeight()) * 0.5)
-                            scale = 1.6 if abs(px - cx) < float(grid_w) * 0.22 else 2.25
-                            tile.setScaleX(scale)
-                            tile.setScaleY(scale)
+                            tile.setScaleX(0.90)
+                            tile.setScaleY(0.90)
                             tile.setAlpha(0.0)
-                            tile.setTranslationX(float(dx))
-                            tile.setTranslationY(float(dy))
-                            tile.setTranslationZ(float(dp(48)))
-                            tile.setRotationY(float(max(-22.0, min(22.0, dx / max(1.0, float(sw)) * 16.0))))
+                            tile.setTranslationX(0.0)
+                            tile.setTranslationY(float(dp(48)))
+                            tile.setTranslationZ(float(dp(18)))
+                            tile.setRotationX(10.0)
                             tile.setCameraDistance(float(dp(1200)))
-                            tile.animate().translationX(0.0).translationY(0.0).translationZ(0.0).scaleX(1.0).scaleY(1.0).rotationY(0.0).alpha(1.0).setStartDelay(tile_index * 22).setDuration(460).setInterpolator(DecelerateInterpolator(2.2)).start()
+                            class _TileEnd(dynamic_proxy(Runnable)):
+                                def run(self_end):
+                                    try:
+                                        tile.setLayerType(View.LAYER_TYPE_NONE, None)
+                                        tile.requestLayout()
+                                    except Exception:
+                                        pass
+                            tile.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+                            tile.animate().translationY(0.0).translationZ(0.0).scaleX(1.0).scaleY(1.0).rotationX(0.0).alpha(1.0).setStartDelay(tile_index * 28).setDuration(340).setInterpolator(smooth_open).withLayer().withEndAction(_TileEnd()).start()
                     except Exception:
                         pass
             bento_stage.post(_FlyBentoTiles())
@@ -1453,82 +1470,8 @@ class CoreUI:
                     except Exception:
                         pass
 
-            menu_overlay.postDelayed(_ReleaseHw(), 350)
+            menu_overlay.postDelayed(_ReleaseHw(), 360)
 
-            rgb_tick = {"last_rgb": 0.0}
-            bento_anim = {"value": 0.0, "listeners": []}
-            try:
-                ValueAnimator = jclass("android.animation.ValueAnimator")
-                bento_animator = ValueAnimator.ofFloat(0.0, 8.0)
-                bento_animator.setDuration(4800)
-                bento_animator.setRepeatCount(ValueAnimator.INFINITE)
-                bento_animator.setInterpolator(LinearInterpolator())
-                class _BentoGlowUpdate(dynamic_proxy(AnimatorListener)):
-                    def onAnimationUpdate(self_cb, animator):
-                        bento_anim["value"] = float(animator.getAnimatedValue())
-                        menu_overlay.invalidate()
-                bento_animator.addUpdateListener(_BentoGlowUpdate())
-                bento_animator.start()
-                menu_state["glow_animator"] = bento_animator
-            except Exception:
-                pass
-
-            class _BentoTicker(dynamic_proxy(Runnable)):
-                def run(self_r):
-                    if not menu_state["alive"] or not self.running:
-                        return
-                    try:
-                        now_t = time.time()
-                        el = now_t - menu_state["start_t"]
-
-                        cur = menu_state["morph_cur"]
-                        tgt = menu_state["morph_target"]
-                        if abs(cur - tgt) > 0.005:
-                            cur += (tgt - cur) * 0.22
-                            if abs(cur - tgt) <= 0.005:
-                                cur = tgt
-                            menu_state["morph_cur"] = cur
-
-                            lp1 = box1_shell.getLayoutParams()
-                            lp1.width = int(s1_w + (s2_1_w - s1_w) * cur)
-                            lp1.height = int(s1_h + (top_h - s1_h) * cur)
-                            lp1.leftMargin = max(0, int(s1_x + (0 - s1_x) * cur))
-                            box1_shell.setLayoutParams(lp1)
-
-                        if el > 0.35 and (now_t - rgb_tick["last_rgb"]) >= 0.032:
-                            rgb_tick["last_rgb"] = now_t
-                            fl = bento_anim["value"]
-                            c0 = get_flow(fl)
-                            c1 = get_flow(fl + 1.25)
-                            c2 = get_flow(fl + 2.50)
-                            c3 = get_flow(fl + 3.75)
-                            orient = orientations[int(el * 2.8) % len(orientations)]
-
-                            for sh_v, sh_bg in (
-                                (box1_shell, box1_bg),
-                                (boxM_shell, boxM_bg),
-                                (boxTR_shell, boxTR_bg),
-                                (boxAR_shell, boxAR_bg),
-                                (picker_shell, picker_bg),
-                            ):
-                                if sh_v.getVisibility() == View.VISIBLE:
-                                    sh_bg.setColor(_safe_color("#F409090D"))
-                                    sh_bg.setStroke(dp(1), _safe_color("#33FFFFFF"))
-
-                            for m_id_k, m_bg in mod_card_bgs.items():
-                                is_sel = (menu_state["slot1_mod"] == m_id_k) or (m_id_k in menu_state["slot2_pages"])
-                                m_bg.setStroke(dp(1), _safe_color("#007791" if is_sel else "#23232F"))
-
-                            for mb_bg in misc_btn_bgs:
-                                mb_bg.setColors(self._to_int_arr([_safe_color("#007791"), _safe_color("#00A896")]))
-                                mb_bg.invalidateSelf()
-                    except Exception:
-                        pass
-
-                    if menu_state["alive"]:
-                        menu_overlay.postOnAnimation(self_r)
-
-            menu_overlay.postOnAnimation(_BentoTicker())
         except Exception as e:
             self.hub_menu_open = False
             self._toast(f"Ошибка меню: {e}", error=True)

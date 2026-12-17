@@ -601,7 +601,11 @@ class CoreWorkspace:
             return
 
         if cmd == ".ncsetup":
-            self._reset_onboarding_wizard()
+            try:
+                self._reset_onboarding_wizard()
+            except Exception as exc:
+                self.onboarding_showing = False
+                self._toast("Не удалось открыть мастер: " + str(exc), error=True)
             return
 
         if cmd in (".nchelp", ".trolhelp"):
@@ -811,13 +815,9 @@ class CoreWorkspace:
             overlay = Frame(act)
             overlay.setClickable(True)
             overlay.setFocusable(True)
-            overlay.setBackgroundColor(_safe_color("#F708080C"))
+            overlay.setBackgroundColor(_safe_color("#F006080C"))
             overlay.setClipChildren(False)
             overlay.setClipToPadding(False)
-            try:
-                overlay.setFrameRate(120.0, 0)
-            except Exception:
-                pass
             self._add_radial_glow(overlay, act, dp, sw, sh)
             try:
                 overlay.setElevation(float(dp(44)))
@@ -858,17 +858,13 @@ class CoreWorkspace:
             canvas = Frame(act)
             canvas.setClipChildren(False)
             canvas.setClipToPadding(False)
-            try:
-                canvas.setFrameRate(120.0, 0)
-            except Exception:
-                pass
             grid_layer = Frame(act)
             grid_layer.setClipChildren(False)
             grid_layer.setClipToPadding(False)
             grid_layer.setBackgroundColor(_safe_color("#F708080C"))
             canvas.addView(grid_layer, Frame.LayoutParams(-1, -1))
             grid_color = _safe_color("#12121A")
-            grid_step = max(dp(18), dp(24))
+            grid_step = max(dp(36), dp(48))
             for grid_x in range(0, sw, grid_step):
                 line = View(act)
                 line.setBackgroundColor(grid_color)
@@ -884,6 +880,10 @@ class CoreWorkspace:
                 line_lp.topMargin = grid_y
                 grid_layer.addView(line, line_lp)
             overlay.addView(canvas, Frame.LayoutParams(-1, -1))
+            canvas.setAlpha(0.0)
+            canvas.setScaleX(0.98)
+            canvas.setScaleY(0.98)
+            canvas.animate().alpha(1.0).scaleX(1.0).scaleY(1.0).setDuration(240).start()
             parallax_controller = self._attach_parallax_controller(act, [grid_layer], dp)
             top = Linear(act)
             top.setOrientation(Linear.HORIZONTAL)
@@ -925,6 +925,7 @@ class CoreWorkspace:
             dock.setPadding(dp(8), dp(6), dp(8), dp(6))
             dock_scroll.addView(dock)
             dock_lp = Frame.LayoutParams(-1, -2, Gravity.BOTTOM)
+            dock_lp.bottomMargin = nav_h
             overlay.addView(dock_scroll, dock_lp)
 
             max_w = max(dp(160), min(dp(360), sw - dp(16)))
@@ -1041,12 +1042,9 @@ class CoreWorkspace:
                 glass_bg = self._make_glass_background(dp, 15, True)
                 shell.setBackground(glass_bg if glass_bg is not None else shell_bg)
                 shell_glow = self._attach_breathing_stroke(shell, shell.getBackground(), dp, 1900)
-                try:
-                    shell.setFrameRate(120.0, 0)
-                except Exception:
-                    pass
                 shell.setClipToOutline(True)
                 try:
+                    shell.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND)
                     shell.setElevation(float(dp(18)))
                 except Exception:
                     pass
@@ -1108,7 +1106,15 @@ class CoreWorkspace:
                 shell.setScaleX(0.84)
                 shell.setScaleY(0.84)
                 Overshoot = jclass("android.view.animation.OvershootInterpolator")
-                shell.animate().alpha(1.0).scaleX(1.0).scaleY(1.0).setDuration(300).setInterpolator(Overshoot(0.95)).start()
+                shell.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+                class _WindowIntroEnd(dynamic_proxy(jclass("java.lang.Runnable"))):
+                    def run(self_end):
+                        try:
+                            shell.setLayerType(View.LAYER_TYPE_NONE, None)
+                            shell.requestLayout()
+                        except Exception:
+                            pass
+                shell.animate().alpha(1.0).scaleX(1.0).scaleY(1.0).setDuration(260).setInterpolator(Overshoot(0.75)).withLayer().withEndAction(_WindowIntroEnd()).start()
                 _focus(module_id)
 
                 if mod is None or not hasattr(mod, "get_settings_items"):

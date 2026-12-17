@@ -199,11 +199,17 @@ class CoreOnboarding:
             overlay.setFocusable(True)
             overlay.setBackgroundColor(_safe_color("#F708080C"))
             overlay.setAlpha(0.0)
+            overlay.setClipChildren(False)
+            overlay.setClipToPadding(False)
+            overlay.setClipChildren(False)
+            overlay.setClipToPadding(False)
+            self._add_radial_glow(overlay, activity, dp, sw, sh)
             try:
-                overlay.setFrameRate(120.0, 0)
+                overlay.setPadding(0, sb_h, 0, nav_h)
             except Exception:
                 pass
-            self._add_radial_glow(overlay, activity, dp, sw, sh)
+            root_group.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+            overlay.bringToFront()
 
             edge_views = []
             edge_depth = dp(54)
@@ -214,7 +220,7 @@ class CoreOnboarding:
                 pass
 
             ambient_layer = FrameLayout(activity)
-            ambient_layer.setLayoutParams(FrameLayout.LayoutParams(sw, sh))
+            ambient_layer.setLayoutParams(FrameLayout.LayoutParams(-1, -1))
 
             particles = []
             for _ in range(18):
@@ -246,7 +252,7 @@ class CoreOnboarding:
 
             edge_margin = dp(8)
             full_w = sw - (edge_margin * 2)
-            full_h = sh - (edge_margin * 2)
+            full_h = sh - sb_h - nav_h - (edge_margin * 2)
             beam_thick = dp(1)
 
             beam_top = View(activity)
@@ -334,8 +340,6 @@ class CoreOnboarding:
             card_holder = FrameLayout(activity)
             card_params = FrameLayout.LayoutParams(card_w - dp(6), card_h - dp(6))
             card_params.gravity = Gravity.CENTER
-            card_params.topMargin = sb_h
-            card_params.bottomMargin = nav_h
             card_holder.setLayoutParams(card_params)
 
             card_inner_bg = GradientDrawable()
@@ -349,6 +353,12 @@ class CoreOnboarding:
             card_inner_bg.setStroke(dp(1), _safe_color("#262634"))
             card_inner_bg.setCornerRadius(float(dp(19)))
             card_holder.setBackground(card_inner_bg)
+            try:
+                card_holder.setElevation(float(dp(8)))
+                card_holder.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND)
+                card_holder.setClipToOutline(True)
+            except Exception:
+                pass
             card_holder.setAlpha(0.0)
             card_holder.setVisibility(View.INVISIBLE)
 
@@ -389,7 +399,7 @@ class CoreOnboarding:
             module_list_card = LinearLayout(activity)
             module_list_card.setOrientation(LinearLayout.VERTICAL)
             module_list_card.setPadding(dp(8), dp(7), dp(6), dp(5))
-            module_list_card.setBackgroundColor(_safe_color("#EAEAEF"))
+            module_list_card.setBackground(self._make_liquid_glass_bg(dp, 12, False, 8))
             module_preview_card = LinearLayout(activity)
             module_preview_card.setOrientation(LinearLayout.VERTICAL)
             module_preview_card.setPadding(dp(10), dp(9), dp(9), dp(7))
@@ -407,7 +417,7 @@ class CoreOnboarding:
             module_row.addView(module_preview_card, preview_lp)
             module_list_title = TextView(activity)
             module_list_title.setText("МОДУЛИ")
-            module_list_title.setTextColor(_safe_color("#0E0E13"))
+            module_list_title.setTextColor(_safe_color("#F3F7FC"))
             module_list_title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
             module_list_title.setTypeface(None, Typeface.BOLD)
             module_list_card.addView(module_list_title)
@@ -455,8 +465,8 @@ class CoreOnboarding:
                 mod_box.setOrientation(LinearLayout.VERTICAL)
                 mod_bg = GradientDrawable()
                 mod_bg.setShape(GradientDrawable.RECTANGLE)
-                mod_bg.setColor(_safe_color("#EAEAEF"))
-                mod_bg.setStroke(dp(1), _safe_color("#D5D5DE"))
+                mod_bg.setColor(_safe_color("#D90D1017"))
+                mod_bg.setStroke(dp(1), _safe_color("#38FFFFFF"))
                 mod_bg.setCornerRadius(float(dp(14)))
                 mod_box.setBackground(mod_bg)
                 mod_box.setPadding(dp(10), dp(7), dp(10), dp(7))
@@ -468,7 +478,7 @@ class CoreOnboarding:
                 cb = CheckBox(activity)
                 tag_pro = "  [PRO]" if meta.get("pro_only") else "  [Lite / PRO]"
                 cb.setText(f"{meta['full_name']}{tag_pro}")
-                cb.setTextColor(_safe_color("#0E0E13"))
+                cb.setTextColor(_safe_color("#F3F7FC"))
                 cb.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
                 cb.setChecked(True)
                 mod_checkboxes[mod_id] = cb
@@ -476,7 +486,7 @@ class CoreOnboarding:
 
                 desc_tv = TextView(activity)
                 desc_tv.setText(meta["subtext"])
-                desc_tv.setTextColor(_safe_color("#4A4A55"))
+                desc_tv.setTextColor(_safe_color("#B7C0D0"))
                 desc_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
                 desc_tv.setPadding(dp(32), 0, dp(4), dp(2))
                 mod_box.addView(desc_tv)
@@ -989,7 +999,7 @@ class CoreOnboarding:
             showcase_gap = dp(7)
             showcase_total = showcase_w * 3 + showcase_gap * 2
             showcase_start_x = max(dp(8), (sw - showcase_total) // 2)
-            showcase_y = max(sb_h + dp(30), dp(62))
+            showcase_y = max(dp(18), dp(62) - sb_h)
             for showcase_index, (showcase_title, showcase_detail, side) in enumerate(showcase_specs):
                 showcase = FrameLayout(activity)
                 showcase_bg = GradientDrawable()
@@ -1039,23 +1049,7 @@ class CoreOnboarding:
                 indicator_lp.topMargin = dp(4)
                 showcase_inner.addView(indicator, indicator_lp)
                 try:
-                    ValueAnimator = jclass("android.animation.ValueAnimator")
-                    indicator_anim = ValueAnimator.ofFloat(0.35, 1.0)
-                    indicator_anim.setDuration(680 + showcase_index * 110)
-                    indicator_anim.setRepeatCount(ValueAnimator.INFINITE)
-                    indicator_anim.setRepeatMode(ValueAnimator.REVERSE)
-                    class IndicatorPulse(dynamic_proxy(jclass("android.animation.ValueAnimator$AnimatorUpdateListener"))):
-                        def onAnimationUpdate(self_cb, animator):
-                            try:
-                                value = float(animator.getAnimatedValue())
-                                indicator.setAlpha(value)
-                                indicator.setScaleX(0.85 + value * 0.3)
-                                indicator.setScaleY(0.85 + value * 0.3)
-                            except Exception:
-                                pass
-                    indicator_anim.addUpdateListener(IndicatorPulse())
-                    indicator_anim.start()
-                    anim_state["showcase_animators"].append(indicator_anim)
+                    indicator.setAlpha(0.86)
                 except Exception:
                     pass
                 overlay.addView(showcase)
@@ -1068,9 +1062,6 @@ class CoreOnboarding:
             try:
                 overlay.setLayerType(View.LAYER_TYPE_HARDWARE, None)
                 glow_outer.setLayerType(View.LAYER_TYPE_HARDWARE, None)
-                blur = jclass("android.graphics.BlurMaskFilter")
-                glow_outer.setLayerType(View.LAYER_TYPE_SOFTWARE, None)
-                glow_outer.getPaint().setMaskFilter(blur(float(dp(12)), blur.Blur.NORMAL))
             except Exception:
                 pass
 
@@ -1087,7 +1078,15 @@ class CoreOnboarding:
             t_full_sec = float(t_full_box_ms) / 1000.0
             shrink_duration = 1.80
 
-            overlay.animate().alpha(1.0).setDuration(420).start()
+            overlay.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+            class _OverlayIntroEnd(dynamic_proxy(Runnable)):
+                def run(self_r):
+                    try:
+                        overlay.setLayerType(View.LAYER_TYPE_NONE, None)
+                        overlay.requestLayout()
+                    except Exception:
+                        pass
+            overlay.animate().alpha(1.0).setDuration(420).withLayer().withEndAction(_OverlayIntroEnd()).start()
             edge_origin.setScaleX(0.25)
             edge_origin.setScaleY(0.25)
             edge_origin.animate().alpha(0.72).scaleX(1.8).scaleY(1.8).setDuration(260).setInterpolator(decel_interp).start()
@@ -1123,100 +1122,43 @@ class CoreOnboarding:
                 GradientOrientation.LEFT_RIGHT,
             ]
 
-            class _UiFrameTicker(dynamic_proxy(Runnable)):
-                def run(self_r):
-                    if not anim_state["alive"] or not self.running:
-                        return
-                    el = time.time() - anim_state["start_t"]
+            reveal_duration_ms = int((t_full_sec + shrink_duration) * 1000.0)
+            reveal_animator = jclass("android.animation.ValueAnimator").ofFloat(0.0, 1.0)
+            reveal_animator.setDuration(reveal_duration_ms)
+            reveal_animator.setInterpolator(LinearInterpolator())
 
+            class _RevealUpdate(dynamic_proxy(jclass("android.animation.ValueAnimator$AnimatorUpdateListener"))):
+                def onAnimationUpdate(self_cb, source):
                     try:
-                        glow_phase = max(0.0, min(1.0, el / 0.9))
-                        glow_alpha = 0.42 * (1.0 - abs(glow_phase - 0.5) * 2.0)
+                        progress = max(0.0, min(1.0, float(source.getAnimatedValue())))
+                        elapsed_ms = progress * reveal_duration_ms
+                        intro_progress = min(1.0, elapsed_ms / max(1.0, t_full_sec * 1000.0))
+                        glow_outer.setAlpha(float(0.72 * intro_progress))
                         for edge in (beam_top, beam_right, beam_bottom, beam_left):
-                            edge.setAlpha(float(glow_alpha))
-                        frame_dt = min(0.05, max(0.0, el - anim_state.get("last_frame_t", el)))
-                        anim_state["last_frame_t"] = el
-                        for pt in particles:
-                            pt["y"] -= pt["vy"] * frame_dt
-                            if pt["y"] < -dp(12):
-                                pt["y"] = float(sh + dp(12))
-                                pt["x"] = random.uniform(dp(12), sw - dp(12))
-                            pv = pt["view"]
-                            dx = pt["x"] + math.sin(el * 1.8 + pt["phase"]) * dp(12)
-                            pv.setTranslationX(float(dx))
-                            pv.setTranslationY(float(pt["y"]))
-                            p_alpha = 0.25 + 0.65 * ((math.sin(el * 2.8 + pt["phase"]) + 1.0) * 0.5)
-                            pv.setAlpha(float(p_alpha))
-                    except Exception:
-                        pass
-
-                    try:
-                        if step3_layout.getVisibility() == View.VISIBLE:
-                            cyc = (el % 1.55) / 1.55
-                            y_bot = float(dp(58))
-                            y_top = float(dp(10))
-                            if cyc < 0.16:
-                                p_in = cyc / 0.16
-                                demo_finger.setTranslationY(y_bot)
-                                demo_finger.setAlpha(float(p_in))
-                                demo_finger.setScaleX(float(0.85 + 0.15 * p_in))
-                                demo_finger.setScaleY(float(0.85 + 0.15 * p_in))
-                                demo_top_glow.setAlpha(0.20)
-                            elif cyc < 0.72:
-                                p_mv = (cyc - 0.16) / 0.56
-                                ease_mv = 1.0 - pow(1.0 - p_mv, 3)
-                                demo_finger.setTranslationY(float(y_bot - (y_bot - y_top) * ease_mv))
-                                demo_finger.setAlpha(1.0)
-                                demo_finger.setScaleX(1.0)
-                                demo_finger.setScaleY(1.0)
-                                demo_top_glow.setAlpha(float(0.20 + 0.80 * ease_mv))
-                            else:
-                                p_out = (cyc - 0.72) / 0.28
-                                demo_finger.setTranslationY(y_top)
-                                demo_finger.setAlpha(float(max(0.0, 1.0 - p_out)))
-                                demo_top_glow.setAlpha(float(max(0.20, 1.0 - p_out * 0.8)))
-
-                    except Exception:
-                        pass
-
-                    try:
-                        if el >= t_full_sec:
+                            edge.setAlpha(float(0.42 * intro_progress))
+                        if elapsed_ms >= t_full_sec * 1000.0:
                             if beam_top.getVisibility() != View.GONE:
-                                for bv in (beam_top, beam_right, beam_bottom, beam_left):
-                                    bv.setVisibility(View.GONE)
-                                glow_outer.setAlpha(1.0)
-
-                            p_shrink = min(1.0, (el - t_full_sec) / shrink_duration)
-                            ease = 1.0 - pow(1.0 - p_shrink, 3)
-
-                            cur_w = int(full_w - (full_w - card_w) * ease)
-                            cur_h = int(full_h - (full_h - card_h) * ease)
-
-                            lp_g = glow_outer.getLayoutParams()
-                            if lp_g.width != cur_w or lp_g.height != cur_h:
-                                lp_g.width = cur_w
-                                lp_g.height = cur_h
-                                glow_outer.setLayoutParams(lp_g)
-
-                            ring_cutout.setAlpha(float(min(1.0, p_shrink * 1.35)))
-
-                            if p_shrink > 0.50:
-                                ui_alpha = min(1.0, (p_shrink - 0.50) / 0.50)
+                                for edge in (beam_top, beam_right, beam_bottom, beam_left):
+                                    edge.setVisibility(View.GONE)
+                            shrink_progress = max(0.0, min(1.0, (elapsed_ms - t_full_sec * 1000.0) / (shrink_duration * 1000.0)))
+                            ease = 1.0 - pow(1.0 - shrink_progress, 3)
+                            glow_outer.setScaleX(float(1.0 + ((float(card_w) / max(1.0, float(full_w))) - 1.0) * ease))
+                            glow_outer.setScaleY(float(1.0 + ((float(card_h) / max(1.0, float(full_h))) - 1.0) * ease))
+                            ring_cutout.setAlpha(float(min(1.0, shrink_progress * 1.35)))
+                            if shrink_progress > 0.50:
                                 if card_holder.getVisibility() != View.VISIBLE:
                                     card_holder.setVisibility(View.VISIBLE)
-                                card_holder.setAlpha(float(ui_alpha))
-
+                                card_holder.setAlpha(float(min(1.0, (shrink_progress - 0.50) * 2.0)))
                                 if not anim_state["cascade_done"]:
                                     anim_state["cascade_done"] = True
                                     for idx_v, child_v in enumerate(animated_step1_views):
-                                        child_v.animate().alpha(1.0).translationY(0.0).setStartDelay(idx_v * 105).setDuration(420).setInterpolator(decel_interp).start()
+                                        child_v.animate().alpha(1.0).translationY(0.0).setStartDelay(idx_v * 28).setDuration(340).setInterpolator(decel_interp).start()
                     except Exception:
                         pass
 
-                    if anim_state["alive"]:
-                        overlay.postOnAnimation(self_r)
-
-            overlay.postOnAnimation(_UiFrameTicker())
+            reveal_animator.addUpdateListener(_RevealUpdate())
+            anim_state["glow_anim"] = reveal_animator
+            reveal_animator.start()
 
             class _SwitchStep2Runnable(dynamic_proxy(Runnable)):
                 def run(self_r):
@@ -1255,6 +1197,9 @@ class CoreOnboarding:
                         step3_layout.setTranslationX(float(dp(36)))
                         step3_layout.setVisibility(View.VISIBLE)
                         step3_layout.animate().alpha(1.0).translationX(0.0).setDuration(340).start()
+                        demo_finger.setTranslationY(float(dp(58)))
+                        demo_finger.setAlpha(0.0)
+                        demo_finger.animate().alpha(1.0).translationY(float(dp(10))).setStartDelay(180).setDuration(720).setInterpolator(decel_interp).start()
                     except Exception:
                         pass
 
@@ -1319,7 +1264,7 @@ class CoreOnboarding:
                             if self.gesture_zone is not None:
                                 self.gesture_zone.setVisibility(View.VISIBLE)
 
-                    overlay.animate().alpha(0.0).scaleX(0.95).scaleY(0.95).setDuration(300).start()
+                    overlay.animate().alpha(0.0).setDuration(300).start()
                     overlay.postDelayed(_RemoveOverlayRunnable(), 310)
 
                     self.onboarding_showing = False
@@ -1418,9 +1363,28 @@ class CoreOnboarding:
         threading.Thread(target=_toggle_task, daemon=True).start()
 
     def _reset_onboarding_wizard(self, view=None):
-        self.onboarding_showing = False
-        self.onboarding_cooldown = 0.0
-        self.set_setting("nc_onboarding_done_v13", False)
-        self._update_clicked_view_text(view, "✨ Готово! Перейди в «Чаты»")
-        self._toast("✨ Выйди на домашнюю страницу (вкладка «Чаты»)")
+        try:
+            act, _frag = self._get_active_activity()
+            if act is None:
+                raise RuntimeError("нет активного экрана")
+            if self.onboarding_showing:
+                self._toast("Мастер настройки уже открыт")
+                return False
+            self.onboarding_cooldown = 0.0
+            # Keep the activated key and current PRO/OWNER tier intact on repeat setup.
+            self.set_setting("nc_onboarding_done_v13", False)
+            self.onboarding_showing = True
+            def _open_again():
+                try:
+                    self._start_neon_wizard(act)
+                except Exception as exc:
+                    self.onboarding_showing = False
+                    self._toast("Не удалось открыть мастер: " + str(exc), error=True)
+            client_utils.run_on_ui_thread(_open_again)
+            self._update_clicked_view_text(view, "✨ Мастер настройки открыт")
+            return True
+        except Exception as exc:
+            self.onboarding_showing = False
+            self._toast("Не удалось открыть мастер: " + str(exc), error=True)
+            return False
 
