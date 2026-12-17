@@ -184,6 +184,14 @@ class CoreWorkspace:
     def on_plugin_unload(self):
         self.running = False
         self._remove_gesture_zone()
+        try:
+            edge_layer = getattr(self, "_ai_edge_layer", None)
+            if edge_layer is not None and edge_layer.getParent() is not None:
+                edge_layer.getParent().removeView(edge_layer)
+            self._ai_edge_layer = None
+            self._ai_edge_decor = None
+        except Exception:
+            pass
         for mod in list(self.loaded_modules.values()):
             try:
                 if hasattr(mod, "on_unload"):
@@ -590,6 +598,17 @@ class CoreWorkspace:
         return cmds
 
     def _dispatch_command(self, cmd, reply_obj, dialog_id, messages_list):
+        if getattr(self, "_ai_inline_command", None):
+            reply_text = ""
+            try:
+                reply_text = str(getattr(reply_obj, "messageText", "") or "")
+            except Exception:
+                pass
+            def _ai_result(data, error):
+                answer = "Ошибка ИИ: " + str(error) if error else str(data.get("reply", ""))
+                if answer.strip(): self._send_msg(dialog_id, reply_obj, answer)
+            if self._ai_inline_command(cmd, reply_text=reply_text, callback=_ai_result):
+                return
         if cmd == ".ncmenu":
             act, _ = self._get_active_activity()
             if act is not None:
@@ -704,7 +723,29 @@ class CoreWorkspace:
         while self.running:
             try:
                 self._check_home_screen_onboarding()
+                try:
+                    activity, _fragment = self._get_active_activity()
+                    decor = activity.getWindow().getDecorView() if activity is not None else None
+                    if decor is not None and not bool(getattr(self, _ai_back_hooked, False)):
+                        listener_cls = jclass(android.view.View)
+                        class AIBackListener(dynamic_proxy(listener_cls)):
+                            def onKey(self_cb, view, key_code, event):
+                                if int(key_code) == 4 and int(event.getAction()) == 1 and self._ai_back_pressed(): return True
+                                return False
+                        self._ai_back_listener = AIBackListener()
+                        decor.setOnKeyListener(self._ai_back_listener)
+                        decor.setFocusableInTouchMode(True)
+                        self._ai_back_hooked = True
+                except Exception:
+                    pass
                 self._sync_gesture_zone()
+                try:
+                    activity, _ = self._get_active_activity()
+                    if activity is not None:
+                        self._ai_install_edge_gesture(activity)
+                        self._ai_install_input_double_tap(activity)
+                except Exception:
+                    pass
                 self._scan_active_chat()
                 for mod in list(self.loaded_modules.values()):
                     if hasattr(mod, "on_tick"):
@@ -756,7 +797,8 @@ class CoreWorkspace:
                     if hasattr(mod, "on_outgoing_message"):
                         mod.on_outgoing_message(msg_obj, msg_id, dialog_id)
 
-                if cmd in sent_cmds:
+                ai_command = bool(getattr(self, "_ai_inline_command", None) and (cmd.startswith(".ai ") or cmd.startswith("." + str(self._ai_name()).lower() + " ") or cmd == ".tr" or cmd.startswith(".tr ") or cmd == ".sum" or cmd.startswith(".sum ")))
+                if cmd in sent_cmds or ai_command:
                     self._delete_msg_id_for_all(msg_id, dialog_id)
                     if msg_id not in self.processed_msg_ids:
                         self.processed_msg_ids.add(msg_id)

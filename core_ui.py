@@ -1370,11 +1370,49 @@ class CoreUI:
             self._attach_spring_touch(source)
             behavior.addView(source)
 
-            # 6. Personal discount and contact.
-            promo = _dash_card("ПРОМО И СКИДКИ")
-            promo_label = self._promo_discount_label()
-            promo.addView(_dash_text(promo_label if promo_label else "Персональные предложения появятся здесь"))
-            _dash_action(promo, "💬  Связаться с @stepanetwork", lambda: self._open_purchase_chat(promo_label), True)
+            # 6. Liquid Glass AI assistant card.
+            promo = _dash_card("ИИ-АССИСТЕНТ")
+            promo_bg = self._make_liquid_glass_bg(dp, 16, True, 18)
+            if promo_bg is not None:
+                promo.setBackground(promo_bg)
+            promo.setClipChildren(False)
+            promo.setClipToPadding(False)
+            try:
+                promo.setOutlineSpotShadowColor(_safe_color("#6600D2B8"))
+                promo.setElevation(float(dp(8)))
+            except Exception:
+                pass
+            ai_name = self._ai_name() if hasattr(self, "_ai_name") else "Володя"
+            ai_tier, ai_limit = self._ai_tier_quota() if hasattr(self, "_ai_tier_quota") else (("PRO" if self._is_pro_activated() else "LITE"), 50)
+            ai_title = _dash_text("●  " + ai_name + "  ·  онлайн")
+            ai_title.setTextColor(_safe_color("#8DF8ED"))
+            promo.addView(ai_title)
+            ai_used = self._ai_used_today() if hasattr(self, "_ai_used_today") else 0
+            quota_text = "OWNER • ∞" if ai_tier == "OWNER" else (ai_tier + " • " + str(ai_used) + "/" + str(ai_limit) if ai_tier != "LITE" else "Доступно в PRO/ULTRA")
+            quota = _dash_text(quota_text)
+            quota.setTextColor(_safe_color("#C5C6D0"))
+            promo.addView(quota)
+            ai_actions = LinearLayout(activity)
+            ai_actions.setOrientation(LinearLayout.HORIZONTAL)
+            ai_actions.setGravity(Gravity.CENTER_VERTICAL)
+            def _ai_button(label, callback):
+                button = TextView(activity)
+                button.setText(label)
+                button.setTextColor(Color.WHITE)
+                button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
+                button.setGravity(Gravity.CENTER)
+                button.setPadding(dp(9), dp(7), dp(9), dp(7))
+                glass = self._make_liquid_glass_bg(dp, 12, False, 10)
+                if glass is not None: button.setBackground(glass)
+                button.setOnClickListener(dynamic_proxy(OnClickListener, {"onClick": lambda _p, _v: callback()}))
+                try: self._attach_liquid_press(button)
+                except Exception: self._attach_spring_touch(button)
+                lp = LinearLayout.LayoutParams(0, dp(34), 1.0)
+                lp.rightMargin = dp(5)
+                ai_actions.addView(button, lp)
+            _ai_button("✨  Чат", lambda: self._ai_open_chat(activity))
+            _ai_button("✂️  Выделить экран", lambda: self._ai_select_screen(activity))
+            promo.addView(ai_actions)
 
             # 7. Workspace, confirmed cache cleanup and close.
             management = _dash_card("УПРАВЛЕНИЕ")

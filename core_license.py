@@ -142,7 +142,7 @@ class CoreLicense:
             "user_id": str(self._get_my_id()),
             "launch": bool(launch),
             "module": str(module or ""),
-            "tier": "PRO" if self._is_pro_activated() else "LITE",
+            "tier": (str(self.get_setting("nc_license_tier", "PRO" if self._is_pro_activated() else "LITE") or "LITE").upper() if self._is_pro_activated() else ("PRO" if self._expiry_seconds(self.get_setting("nc_trial_expires_at", 0)) > int(time.time()) else "LITE")),
             "expires_at": self._expiry_seconds(self.get_setting("nc_trial_expires_at", 0)),
             "active_key": str(self.get_setting("nc_license_key", "") or "")[:128],
         }
@@ -155,6 +155,10 @@ class CoreLicense:
                     data = json.loads(response.read().decode("utf-8") or "{}")
                 announcement = str(data.get("announcement") or data.get("banner") or "")[:500].strip()
                 promo = data.get("promo")
+                ai_quota = data.get("ai_quota") or {}
+                if str(ai_quota.get("day", "")) != time.strftime("%Y-%m-%d", time.gmtime()):
+                    ai_quota = {"count": 0}
+                self.set_setting("nc_ai_quota_used", int(ai_quota.get("count", 0) or 0))
                 self.set_setting("nc_global_announcement", announcement)
                 self.set_setting("nc_global_banner", announcement)
                 try:
