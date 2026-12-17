@@ -437,7 +437,8 @@ class CoreAI:
             Canvas = jclass("android.graphics.Canvas")
             Paint = jclass("android.graphics.Paint")
             RectF = jclass("android.graphics.RectF")
-            Drawable = jclass("android.graphics.drawable.Drawable")
+            Bitmap = jclass("android.graphics.Bitmap")
+            BitmapDrawable = jclass("android.graphics.drawable.BitmapDrawable")
             GradientDrawable = jclass("android.graphics.drawable.GradientDrawable")
             TypedValue = jclass("android.util.TypedValue")
             TextWatcher = jclass("android.text.TextWatcher")
@@ -486,69 +487,46 @@ class CoreAI:
                 return bg
 
             def vector_icon(kind, size=24):
-                class VectorIcon(dynamic_proxy(Drawable)):
-                    def __init__(self):
-                        super().__init__()
-                        self.alpha = 255
-                        self.paint = Paint(Paint.ANTI_ALIAS_FLAG)
-                        self.paint.setColor(_i32(0xE6FFFFFF))
-                        self.paint.setStyle(Paint.Style.STROKE)
-                        self.paint.setStrokeWidth(1.8)
-                        try:
-                            self.paint.setStrokeCap(Paint.Cap.ROUND)
-                            self.paint.setStrokeJoin(Paint.Join.ROUND)
-                        except Exception:
-                            pass
-                    def draw(self_cb, canvas):
-                        bounds = self_cb.getBounds()
-                        width = float(bounds.width())
-                        height = float(bounds.height())
-                        if width <= 0 or height <= 0:
-                            return
-                        canvas.save()
-                        canvas.translate(float(bounds.left), float(bounds.top))
-                        canvas.scale(width / 24.0, height / 24.0)
-                        paint = self_cb.paint
-                        paint.setAlpha(self_cb.alpha)
-                        def line(x1, y1, x2, y2):
-                            canvas.drawLine(float(x1), float(y1), float(x2), float(y2), paint)
-                        if kind == "plus":
-                            line(12, 4, 12, 20); line(4, 12, 20, 12)
-                        elif kind == "crop":
-                            line(4, 9, 4, 4); line(4, 4, 9, 4)
-                            line(15, 4, 20, 4); line(20, 4, 20, 9)
-                            line(20, 15, 20, 20); line(20, 20, 15, 20)
-                            line(9, 20, 4, 20); line(4, 20, 4, 15)
-                        elif kind == "gear":
-                            import math
-                            for idx in range(8):
-                                angle = idx * math.pi / 4.0
-                                cx, cy = 12 + math.cos(angle) * 7, 12 + math.sin(angle) * 7
-                                ox, oy = 12 + math.cos(angle) * 10, 12 + math.sin(angle) * 10
-                                line(cx, cy, ox, oy)
-                            canvas.drawCircle(12.0, 12.0, 6.0, paint)
-                            canvas.drawCircle(12.0, 12.0, 2.2, paint)
-                        elif kind == "mic":
-                            canvas.drawRoundRect(RectF(9.0, 3.0, 15.0, 15.0), 3.0, 3.0, paint)
-                            canvas.drawArc(RectF(5.0, 7.0, 19.0, 20.0), 0.0, 180.0, False, paint)
-                            line(12, 20, 12, 23); line(8, 23, 16, 23)
-                        elif kind == "up":
-                            line(12, 20, 12, 5); line(5, 12, 12, 5); line(12, 5, 19, 12)
-                        elif kind == "close":
-                            line(6, 6, 18, 18); line(18, 6, 6, 18)
-                        canvas.restore()
-                    def setAlpha(self_cb, alpha):
-                        self_cb.alpha = int(alpha)
-                        self_cb.invalidateSelf()
-                    def setColorFilter(self_cb, color_filter):
-                        pass
-                    def getOpacity(self_cb):
-                        return jclass("android.graphics.PixelFormat").TRANSLUCENT
-                    def getIntrinsicWidth(self_cb):
-                        return dp(size)
-                    def getIntrinsicHeight(self_cb):
-                        return dp(size)
-                return VectorIcon()
+                icon_px = max(1, dp(size))
+                bitmap = Bitmap.createBitmap(icon_px, icon_px, Bitmap.Config.ARGB_8888)
+                canvas = Canvas(bitmap)
+                canvas.scale(icon_px / 24.0, icon_px / 24.0)
+                paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                paint.setColor(_i32(0xE6FFFFFF))
+                paint.setStyle(Paint.Style.STROKE)
+                paint.setStrokeWidth(1.8)
+                try:
+                    paint.setStrokeCap(Paint.Cap.ROUND)
+                    paint.setStrokeJoin(Paint.Join.ROUND)
+                except Exception:
+                    pass
+                def line(x1, y1, x2, y2):
+                    canvas.drawLine(float(x1), float(y1), float(x2), float(y2), paint)
+                if kind == "plus":
+                    line(12, 4, 12, 20); line(4, 12, 20, 12)
+                elif kind == "crop":
+                    line(4, 9, 4, 4); line(4, 4, 9, 4)
+                    line(15, 4, 20, 4); line(20, 4, 20, 9)
+                    line(20, 15, 20, 20); line(20, 20, 15, 20)
+                    line(9, 20, 4, 20); line(4, 20, 4, 15)
+                elif kind == "gear":
+                    import math
+                    for idx in range(8):
+                        angle = idx * math.pi / 4.0
+                        cx, cy = 12 + math.cos(angle) * 7, 12 + math.sin(angle) * 7
+                        ox, oy = 12 + math.cos(angle) * 10, 12 + math.sin(angle) * 10
+                        line(cx, cy, ox, oy)
+                    canvas.drawCircle(12.0, 12.0, 6.0, paint)
+                    canvas.drawCircle(12.0, 12.0, 2.2, paint)
+                elif kind == "mic":
+                    canvas.drawRoundRect(RectF(9.0, 3.0, 15.0, 15.0), 3.0, 3.0, paint)
+                    canvas.drawArc(RectF(5.0, 7.0, 19.0, 20.0), 0.0, 180.0, False, paint)
+                    line(12, 20, 12, 23); line(8, 23, 16, 23)
+                elif kind == "up":
+                    line(12, 20, 12, 5); line(5, 12, 12, 5); line(12, 5, 19, 12)
+                elif kind == "close":
+                    line(6, 6, 18, 18); line(18, 6, 6, 18)
+                return BitmapDrawable(activity.getResources(), bitmap)
 
             def icon_button(kind, callback, width=42, height=46, bg_color=None):
                 button = ImageView(activity)
