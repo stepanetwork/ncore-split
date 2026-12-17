@@ -87,7 +87,11 @@ class CoreUI:
             menu_overlay.setFocusable(True)
             menu_overlay.setFocusableInTouchMode(True)
             menu_overlay.requestFocus()
-            menu_overlay.setBackgroundColor(_safe_color("#F006080C"))
+            menu_bg = GradientDrawable()
+            menu_bg.setShape(GradientDrawable.RECTANGLE)
+            menu_bg.setOrientation(GradientOrientation.TOP_BOTTOM)
+            menu_bg.setColors(self._to_int_arr([_safe_color("#A607131A"), _safe_color("#BF05070B")]))
+            menu_overlay.setBackground(menu_bg)
             menu_overlay.setClipChildren(False)
             menu_overlay.setClipToPadding(False)
             menu_overlay.setAlpha(0.0)
@@ -1033,7 +1037,7 @@ class CoreUI:
 
             dashboard = LinearLayout(activity)
             dashboard.setOrientation(LinearLayout.VERTICAL)
-            dashboard.setPadding(dp(16), dp(4), dp(16), dp(8))
+            dashboard.setPadding(dp(14), dp(2), dp(14), dp(4))
             dashboard.setClipChildren(False)
             dashboard.setClipToPadding(False)
             dashboard_scroll = ScrollView(activity)
@@ -1065,7 +1069,7 @@ class CoreUI:
             def _dash_card(title_text, subtitle_text=""):
                 shell = LinearLayout(activity)
                 shell.setOrientation(LinearLayout.VERTICAL)
-                shell.setPadding(dp(10), dp(8), dp(10), dp(8))
+                shell.setPadding(dp(9), dp(6), dp(9), dp(6))
                 glass_bg = self._make_liquid_glass_bg(dp, 14, False, 14)
                 shell.setBackground(glass_bg if glass_bg is not None else _dash_shape("#111117", "#262634", 14))
                 try:
@@ -1235,7 +1239,8 @@ class CoreUI:
                     return OpenModule()
                 module_row.setOnClickListener(_make_module_open())
                 module_col.addView(module_row)
-            _dash_row(tools_card, modules_card, 230)
+            layout_scale = max(0.82, min(1.0, (float(avail_h) / density) / 600.0))
+            _dash_row(tools_card, modules_card, int(184 * layout_scale))
 
             # 3. Wide version, Worker health and global announcement.
             status_card = _dash_card("nullcore v5.1")
@@ -1256,7 +1261,7 @@ class CoreUI:
             banner.setMaxLines(2)
             banner.setPadding(0, dp(5), 0, 0)
             status_card.addView(banner)
-            status_lp = LinearLayout.LayoutParams(-1, dp(91))
+            status_lp = LinearLayout.LayoutParams(-1, dp(int(76 * layout_scale)))
             status_lp.bottomMargin = dp(7)
             dashboard.addView(status_card, status_lp)
             def _ping_worker():
@@ -1389,8 +1394,18 @@ class CoreUI:
                     self._toast("Не удалось запросить очистку: " + str(exc), error=True)
             _dash_action(management, "⌫  Очистить кэш", _confirm_clear_cache)
             _dash_action(management, "Закрыть меню", _close_menu)
-            _dash_row(profile, behavior, 153)
-            _dash_row(promo, management, 129)
+            _dash_row(profile, behavior, int(124 * layout_scale))
+            _dash_row(promo, management, int(112 * layout_scale))
+
+            bottom_spacer = View(activity)
+            bottom_spacer.setClickable(True)
+            bottom_spacer.setBackgroundColor(Color.TRANSPARENT)
+            bottom_spacer.setLayoutParams(LinearLayout.LayoutParams(-1, 0, 1.0))
+            class BottomSpacerClick(dynamic_proxy(OnClickListener)):
+                def onClick(self_cb, view):
+                    _close_menu()
+            bottom_spacer.setOnClickListener(BottomSpacerClick())
+            dashboard.addView(bottom_spacer)
 
             # The older detailed panes stay available in source and hidden by default.
             bento_stage.addView(picker_shell)

@@ -274,7 +274,7 @@ class CoreLicense:
             try:
                 act, _frag = self._get_active_activity()
                 if act is None: return
-                Frame=jclass("android.widget.FrameLayout"); Linear=jclass("android.widget.LinearLayout"); Scroll=jclass("android.widget.ScrollView"); TV=jclass("android.widget.TextView"); Shape=jclass("android.graphics.drawable.GradientDrawable"); Gravity=jclass("android.view.Gravity"); Click=jclass("android.view.View$OnClickListener")
+                Frame=jclass("android.widget.FrameLayout"); Linear=jclass("android.widget.LinearLayout"); Scroll=jclass("android.widget.ScrollView"); TV=jclass("android.widget.TextView"); Shape=jclass("android.graphics.drawable.GradientDrawable"); Gravity=jclass("android.view.Gravity"); Click=jclass("android.view.View$OnClickListener"); Runnable=jclass("java.lang.Runnable")
                 root=act.getWindow().getDecorView(); dm=act.getResources().getDisplayMetrics(); density=float(dm.density); dp=lambda n:int(float(n)*density+0.5)
                 overlay=Frame(act); overlay.setBackgroundColor(_safe_color("#EE050A10")); overlay.setClickable(True); overlay.setFocusable(True); overlay.setFocusableInTouchMode(True)
                 panel=Linear(act); panel.setOrientation(Linear.VERTICAL); panel.setPadding(dp(18),dp(16),dp(18),dp(16))
@@ -319,10 +319,17 @@ class CoreLicense:
                         try: root.removeView(overlay)
                         except Exception: pass
                 close.setOnClickListener(Close()); panel.setPadding(dp(18),dp(16),dp(18),dp(22))
-                overlay.setOnClickListener(dynamic_proxy(Click)(lambda self_cb, view: None))
+                class AdminOverlayClick(dynamic_proxy(Click)):
+                    def onClick(self_cb, view):
+                        pass
+                overlay.setOnClickListener(AdminOverlayClick())
+                class RemoveAdminOverlay(dynamic_proxy(Runnable)):
+                    def run(self_cb):
+                        try: root.removeView(overlay)
+                        except Exception: pass
                 class AdminClose(dynamic_proxy(Click)):
                     def onClick(self_cb, view):
-                        try: panel.animate().alpha(0.0).setDuration(180).withEndAction(dynamic_proxy(jclass("java.lang.Runnable"))(lambda _r: root.removeView(overlay))).start()
+                        try: panel.animate().alpha(0.0).setDuration(180).withEndAction(RemoveAdminOverlay()).start()
                         except Exception:
                             try: root.removeView(overlay)
                             except Exception: pass
