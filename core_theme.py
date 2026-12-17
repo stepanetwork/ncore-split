@@ -167,16 +167,26 @@ class CoreTheme:
             edge.setColors(self._to_int_arr([_safe_color("#66FFFFFF"), _safe_color("#2800D2B8")]) if not neon_accent else self._to_int_arr([_safe_color("#6600D2B8"), _safe_color("#28007791")]))
             edge.setCornerRadius(float(dp_fn(radius_dp)))
             edge.setStroke(max(1, dp_fn(1)), _safe_color("#52FFFFFF" if not neon_accent else "#6600D2B8"))
+            glow = GradientDrawable()
+            glow.setShape(GradientDrawable.RECTANGLE)
+            glow.setGradientType(GradientDrawable.RADIAL_GRADIENT)
+            glow.setGradientCenter(0.5, 0.5)
+            glow.setGradientRadius(float(max(dp_fn(radius_dp), dp_fn(22))))
+            glow.setColors(self._to_int_arr([_safe_color("#3300D2B8"), _safe_color("#12008B9B"), _safe_color("#00000000")]))
+            glow.setCornerRadius(float(dp_fn(radius_dp) + dp_fn(8)))
             Array = jclass("java.lang.reflect.Array")
             Drawable = jclass("android.graphics.drawable.Drawable")
-            layers = Array.newInstance(Drawable.class_, 3)
-            Array.set(layers, 0, base)
-            Array.set(layers, 1, sheen)
-            Array.set(layers, 2, edge)
+            layers = Array.newInstance(Drawable.class_, 4)
+            Array.set(layers, 0, glow)
+            Array.set(layers, 1, base)
+            Array.set(layers, 2, sheen)
+            Array.set(layers, 3, edge)
             highlight_inset = max(1, dp_fn(1))
+            glow_inset = -max(1, dp_fn(5))
             layer = LayerDrawable(layers)
-            layer.setLayerInset(1, highlight_inset, highlight_inset, highlight_inset, highlight_inset)
+            layer.setLayerInset(0, glow_inset, glow_inset, glow_inset, glow_inset)
             layer.setLayerInset(2, highlight_inset, highlight_inset, highlight_inset, highlight_inset)
+            layer.setLayerInset(3, highlight_inset, highlight_inset, highlight_inset, highlight_inset)
             return layer
         except Exception:
             try:
@@ -186,6 +196,19 @@ class CoreTheme:
                 return fallback
             except Exception:
                 return None
+
+    def _apply_neon_card_style(self, view, dp_fn, elevation_dp=14):
+        try:
+            View = jclass("android.view.View")
+            view.setElevation(float(dp_fn(elevation_dp)))
+            view.setTranslationZ(float(dp_fn(max(0, elevation_dp // 3))))
+            view.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND)
+            view.setOutlineSpotShadowColor(_safe_color("#7700D2B8"))
+            view.setOutlineAmbientShadowColor(_safe_color("#44008B9B"))
+            view.setClipToOutline(True)
+        except Exception:
+            pass
+        return view
 
     def _make_glass_background(self, dp_fn, radius_dp=16, active=False):
         return self._make_liquid_glass_bg(dp_fn, radius_dp, active, 8)

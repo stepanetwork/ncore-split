@@ -1050,8 +1050,7 @@ class CoreWorkspace:
                 shell_glow = self._attach_breathing_stroke(shell, shell.getBackground(), dp, 1900)
                 shell.setClipToOutline(True)
                 try:
-                    shell.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND)
-                    shell.setElevation(float(dp(18)))
+                    self._apply_neon_card_style(shell, dp, 14)
                 except Exception:
                     pass
                 w = int(self.get_setting("nc_workspace_%s_w" % module_id, max_w))
@@ -1166,7 +1165,8 @@ class CoreWorkspace:
                             row_bg.setColor(_safe_color("#111117"))
                             row_bg.setStroke(dp(1), _safe_color("#23232F"))
                             row_bg.setCornerRadius(float(dp(10)))
-                            row.setBackground(row_bg)
+                            row.setBackground(self._make_liquid_glass_bg(dp, 10, False, 8))
+                            self._apply_neon_card_style(row, dp, 10)
                             row_lp = Linear.LayoutParams(-1, -2)
                             row_lp.bottomMargin = dp(5)
                             contents.addView(row, row_lp)

@@ -281,19 +281,17 @@ class CoreLicense:
                 bg=Shape(); bg.setShape(Shape.RECTANGLE); bg.setColor(_safe_color("#F0121218")); bg.setCornerRadius(float(dp(22))); bg.setStroke(dp(1),_safe_color("#262630"))
                 tier_bg = self._make_liquid_glass_bg(dp,22,True,24)
                 panel.setBackground(tier_bg if tier_bg is not None else bg)
-                try: panel.setElevation(float(dp(22))); panel.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND); panel.setClipToOutline(True)
-                except Exception: pass
+                self._apply_neon_card_style(panel, dp, 14)
                 panel_lp=Frame.LayoutParams(min(int(dm.widthPixels*.91),dp(430)),min(int(dm.heightPixels*.82),dp(650))); panel_lp.gravity=Gravity.CENTER; panel.setLayoutParams(panel_lp); overlay.addView(panel)
                 header=Linear(act); header.setOrientation(Linear.HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL); header.setPadding(0,0,0,dp(8))
                 title=TV(act); title.setText("◈  Admin Panel"); title.setTextColor(_safe_color("#FFFFFF")); title.setTextSize(20); title.setTypeface(None,1); title.setLayoutParams(Linear.LayoutParams(0,-2,1.0)); header.addView(title)
                 close=TV(act); close.setText("✕"); close.setContentDescription("ЗАКРЫТЬ"); close.setTextColor(_safe_color("#00D8FF")); close.setTextSize(18); close.setGravity(Gravity.CENTER); close.setPadding(dp(12),dp(6),dp(4),dp(6)); header.addView(close,Linear.LayoutParams(-2,-2)); panel.addView(header)
                 subtitle=TV(act); subtitle.setText("NullCore control center  ·  OWNER"); subtitle.setTextColor(_safe_color("#8E8E98")); subtitle.setTextSize(11); panel.addView(subtitle)
-                stats=TV(act); stats.setText("ПОЛУЧЕНИЕ СТАТИСТИКИ…"); stats.setTextColor(_safe_color("#00D8FF")); stats.setTextSize(13); stats.setPadding(dp(12),dp(13),dp(12),dp(13));                 stats.setBackground(self._make_liquid_glass_bg(dp,15,True,7)); slp=Linear.LayoutParams(-1,-2); slp.topMargin=dp(14); panel.addView(stats,slp)
+                stats=TV(act); stats.setText("ПОЛУЧЕНИЕ СТАТИСТИКИ…"); stats.setTextColor(_safe_color("#00D8FF")); stats.setTextSize(13); stats.setPadding(dp(12),dp(13),dp(12),dp(13));                 stats.setBackground(self._make_liquid_glass_bg(dp,15,True,7)); self._apply_neon_card_style(stats, dp, 10); slp=Linear.LayoutParams(-1,-2); slp.topMargin=dp(14); panel.addView(stats,slp)
                 scroll=Scroll(act); scroll.setVerticalScrollBarEnabled(False); scroll.setLayoutParams(Linear.LayoutParams(-1,0,1.0)); panel.addView(scroll); rows=Linear(act); rows.setOrientation(Linear.VERTICAL); scroll.addView(rows)
                 def card(icon,label,detail,callback):
                     row=Linear(act); row.setOrientation(Linear.VERTICAL); row.setPadding(dp(14),dp(12),dp(14),dp(12)); row.setBackground(self._make_liquid_glass_bg(dp,15,True,8)); row.setClickable(True); lp=Linear.LayoutParams(-1,-2); lp.topMargin=dp(8); rows.addView(row,lp)
-                    try: row.setElevation(float(dp(7))); row.setOutlineProvider(jclass("android.view.ViewOutlineProvider").BACKGROUND); row.setClipToOutline(True)
-                    except Exception: pass
+                    self._apply_neon_card_style(row, dp, 12)
                     head=TV(act); head.setText(icon+"  "+label); head.setTextColor(_safe_color("#FFFFFF")); head.setTextSize(14); head.setTypeface(None,1); row.addView(head)
                     desc=TV(act); desc.setText(detail); desc.setTextColor(_safe_color("#8E8E98")); desc.setTextSize(11); desc.setPadding(0,dp(4),0,0); row.addView(desc)
                     class C(dynamic_proxy(Click)):
