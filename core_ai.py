@@ -7,7 +7,7 @@ import threading
 import urllib.request
 import urllib.error
 import client_utils
-from java import jclass, dynamic_proxy
+from java import jint, jclass, dynamic_proxy
 
 def _i32(c):
     c = int(c) & 0xFFFFFFFF
@@ -492,7 +492,7 @@ class CoreAI:
                 canvas = Canvas(bitmap)
                 canvas.scale(icon_px / 24.0, icon_px / 24.0)
                 paint = Paint(Paint.ANTI_ALIAS_FLAG)
-                paint.setColor(_i32(0xE6FFFFFF))
+                paint.setColor(jint(_i32(0xE6FFFFFF)))
                 paint.setStyle(Paint.Style.STROKE)
                 paint.setStrokeWidth(1.8)
                 try:
@@ -941,12 +941,12 @@ class CoreAI:
         rect_state = {"rect": initial, "drag": -1, "start_x": 0.0, "start_y": 0.0, "free": False}
         class LassoView(dynamic_proxy(View)):
             def __init__(self,ctx):
-                super().__init__(ctx); self.paint=Paint(3); self.paint.setColor(_i32(0xFF00D2B8)); self.paint.setStrokeWidth(max(3.0,3.0*density)); self.paint.setStyle(Paint.Style.STROKE); self.path=Path()
+                super().__init__(ctx); self.paint=Paint(3); self.paint.setColor(jint(_i32(0xFF00D2B8))); self.paint.setStrokeWidth(max(3.0,3.0*density)); self.paint.setStyle(Paint.Style.STROKE); self.path=Path()
             def onDraw(self,canvas):
                 try:
                     r=rect_state["rect"]
-                    haze=Paint(3); haze.setColor(_i32(0x5500D2B8)); haze.setStrokeWidth(15*density); haze.setStyle(Paint.Style.STROKE); canvas.drawRoundRect(r, 12*density, 12*density, haze); canvas.drawRoundRect(r, 12*density, 12*density, self.paint)
-                    glow=Paint(3); glow.setStyle(Paint.Style.FILL); glow.setColor(_i32(0xFF9BFFF4)); glow.setShadowLayer(12*density,0,0,_i32(0xFF00E8D0))
+                    haze=Paint(3); haze.setColor(jint(_i32(0x5500D2B8))); haze.setStrokeWidth(15*density); haze.setStyle(Paint.Style.STROKE); canvas.drawRoundRect(r, 12*density, 12*density, haze); canvas.drawRoundRect(r, 12*density, 12*density, self.paint)
+                    glow=Paint(3); glow.setStyle(Paint.Style.FILL); glow.setColor(jint(_i32(0xFF9BFFF4))); glow.setShadowLayer(12*density,0,0,_i32(0xFF00E8D0))
                     for px,py in ((r.left,r.top),(r.right,r.top),(r.right,r.bottom),(r.left,r.bottom)):
                         canvas.drawCircle(px,py,7*density,glow); canvas.drawCircle(px,py,3*density,self.paint)
                 except Exception: pass
