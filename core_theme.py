@@ -197,6 +197,80 @@ class CoreTheme:
             except Exception:
                 return None
 
+    def _create_neon_spot_layer(self, activity, dp_fn, width=-1, height=-1):
+        """Create three low-cost hardware animated radial glow spots."""
+        try:
+            Frame = jclass("android.widget.FrameLayout")
+            View = jclass("android.view.View")
+            Gradient = jclass("android.graphics.drawable.GradientDrawable")
+            Animator = jclass("android.animation.ObjectAnimator")
+            AnimatorSet = jclass("android.animation.AnimatorSet")
+            Linear = jclass("android.view.animation.LinearInterpolator")
+            parent = Frame(activity)
+            parent.setClickable(False)
+            parent.setFocusable(False)
+            parent.setImportantForAccessibility(2)
+            parent.setClipChildren(False)
+            parent.setClipToPadding(False)
+            parent.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+            parent.setTag(0x4E4302, [])
+            colors = ("#4D9D4EDD", "#4D00D2B8", "#4D2563EB")
+            specs = ((0.12, 0.20), (0.56, 0.38), (0.36, 0.72))
+            animators = []
+            for color, (x_factor, y_factor) in zip(colors, specs):
+                spot = View(activity)
+                bg = Gradient()
+                bg.setShape(Gradient.RECTANGLE)
+                bg.setGradientType(Gradient.RADIAL_GRADIENT)
+                bg.setGradientCenter(0.5, 0.5)
+                bg.setGradientRadius(float(dp_fn(150)))
+                bg.setColors(self._to_int_arr([_safe_color(color), _safe_color("#00000000")]))
+                bg.setCornerRadius(float(dp_fn(150)))
+                spot.setBackground(bg)
+                spot.setClickable(False)
+                spot.setImportantForAccessibility(2)
+                spot.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+                size = dp_fn(300)
+                lp = Frame.LayoutParams(size, size)
+                parent.addView(spot, lp)
+                spot.setTranslationX(float(dp_fn(300) * x_factor))
+                spot.setTranslationY(float(dp_fn(300) * y_factor))
+                rotate = Animator.ofFloat(spot, "rotation", [0.0, 360.0])
+                rotate.setDuration(20000)
+                rotate.setInterpolator(Linear())
+                rotate.setRepeatCount(-1)
+                scale = Animator.ofFloat(spot, "scaleX", [0.85, 1.18])
+                scale.setDuration(4500)
+                scale.setRepeatCount(-1)
+                scale.setRepeatMode(2)
+                scale.setInterpolator(Linear())
+                scale_y = Animator.ofFloat(spot, "scaleY", [0.85, 1.18])
+                scale_y.setDuration(4500)
+                scale_y.setRepeatCount(-1)
+                scale_y.setRepeatMode(2)
+                scale_y.setInterpolator(Linear())
+                group = AnimatorSet()
+                group.playTogether([rotate, scale, scale_y])
+                group.start()
+                animators.append(group)
+            parent.setTag(0x4E4302, animators)
+            parent.setLayoutParams(Frame.LayoutParams(width, height))
+            return parent
+        except Exception:
+            return None
+
+    def _cancel_neon_spot_layer(self, layer):
+        try:
+            animators = layer.getTag(0x4E4302) if layer is not None else None
+            if animators is not None:
+                for animator in animators:
+                    try:
+                        animator.cancel()
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
     def _apply_neon_card_style(self, view, dp_fn, elevation_dp=14):
         try:
             View = jclass("android.view.View")

@@ -601,11 +601,7 @@ class CoreWorkspace:
             return
 
         if cmd == ".ncsetup":
-            try:
-                self._reset_onboarding_wizard()
-            except Exception as exc:
-                self.onboarding_showing = False
-                self._toast("Не удалось открыть мастер: " + str(exc), error=True)
+            self._reset_onboarding_wizard()
             return
 
         if cmd in (".nchelp", ".trolhelp"):
@@ -815,37 +811,37 @@ class CoreWorkspace:
             overlay = Frame(act)
             overlay.setClickable(True)
             overlay.setFocusable(True)
+            overlay.setBackgroundColor(_safe_color("#F708080C"))
             overlay.setFocusableInTouchMode(True)
             overlay.requestFocus()
-            overlay.setBackgroundColor(_safe_color("#F006080C"))
             overlay.setClipChildren(False)
             overlay.setClipToPadding(False)
+            try:
+                overlay.setFrameRate(120.0, 0)
+            except Exception:
+                pass
             self._add_radial_glow(overlay, act, dp, sw, sh)
             try:
                 overlay.setElevation(float(dp(44)))
                 overlay.setTranslationZ(float(dp(44)))
             except Exception:
                 pass
-            self._workspace_return_to_bento = bool(self.hub_menu_open)
-            self._bento_overlay = getattr(self, "_bento_overlay", None)
-            bento_overlay = self._bento_overlay if self._workspace_return_to_bento else None
-            self._bento_close_action = getattr(self, "_bento_close_action", None)
-            if bento_overlay is not None:
-                bento_overlay.setClickable(False)
-                bento_overlay.setFocusable(False)
             root.addView(overlay, Frame.LayoutParams(-1, -1))
             overlay.bringToFront()
-            # Bento remains mounted underneath Workspace, preserving its state.
-            if self._workspace_return_to_bento:
-                overlay.setContentDescription("Module Workspace")
-
+            if self.hub_menu_open:
+                close_bento = getattr(self, "_bento_close_action", None)
+                if callable(close_bento):
+                    try:
+                        close_bento()
+                    except Exception:
+                        pass
 
             modules = [
                 ("trololo", "Trololo", "trololo"),
                 ("ayucore", "AyuCore", "ayu"),
                 ("autoroll", "AutoRoll", "autoroll"),
                 ("friends", "Friends", "trololo"),
-                ("gifttrader_helper", "GiftTrader Helper", "gifttrader_helper"),
+                ("gifttrader_helper", "GiftTrader", "gifttrader_helper"),
             ]
             windows = {}
             dock_tabs = {}
@@ -864,13 +860,17 @@ class CoreWorkspace:
             canvas = Frame(act)
             canvas.setClipChildren(False)
             canvas.setClipToPadding(False)
+            try:
+                canvas.setFrameRate(120.0, 0)
+            except Exception:
+                pass
             grid_layer = Frame(act)
             grid_layer.setClipChildren(False)
             grid_layer.setClipToPadding(False)
             grid_layer.setBackgroundColor(_safe_color("#F708080C"))
             canvas.addView(grid_layer, Frame.LayoutParams(-1, -1))
             grid_color = _safe_color("#12121A")
-            grid_step = max(dp(36), dp(48))
+            grid_step = max(dp(18), dp(24))
             for grid_x in range(0, sw, grid_step):
                 line = View(act)
                 line.setBackgroundColor(grid_color)
@@ -886,10 +886,6 @@ class CoreWorkspace:
                 line_lp.topMargin = grid_y
                 grid_layer.addView(line, line_lp)
             overlay.addView(canvas, Frame.LayoutParams(-1, -1))
-            canvas.setAlpha(0.0)
-            canvas.setScaleX(0.98)
-            canvas.setScaleY(0.98)
-            canvas.animate().alpha(1.0).scaleX(1.0).scaleY(1.0).setDuration(240).start()
             parallax_controller = self._attach_parallax_controller(act, [grid_layer], dp)
             top = Linear(act)
             top.setOrientation(Linear.HORIZONTAL)
@@ -931,10 +927,10 @@ class CoreWorkspace:
             dock.setPadding(dp(8), dp(6), dp(8), dp(6))
             dock_scroll.addView(dock)
             dock_lp = Frame.LayoutParams(-1, -2, Gravity.BOTTOM)
-            dock_lp.bottomMargin = nav_h
             overlay.addView(dock_scroll, dock_lp)
 
-            max_w = max(dp(160), min(dp(360), sw - dp(16)))
+            max_w = max(dp(160), min(dp(360), sw - dp(24)))
+            start_w = min(max(0, sw - dp(24)), dp(310))
             usable_h = max(dp(150), sh - sb_h - nav_h - dp(124))
             max_h = max(dp(150), min(dp(430), usable_h))
             min_w, min_h = min(dp(215), max_w), min(dp(165), max_h)
@@ -988,14 +984,20 @@ class CoreWorkspace:
             def _close_window(module_id):
                 item = windows.pop(module_id, None)
                 if item is not None:
+                    window_view = item["view"]
                     try:
-                        _save_geometry(module_id, item["view"])
+                        _save_geometry(module_id, window_view)
                         pulse = item.get("pulse")
                         if pulse is not None:
                             pulse.cancel()
-                        canvas.removeView(item["view"])
+                        class RemoveWindow(dynamic_proxy(jclass("java.lang.Runnable"))):
+                            def run(self_end):
+                                try: canvas.removeView(window_view)
+                                except Exception: pass
+                        window_view.animate().translationY(float(dp(160))).scaleX(0.35).scaleY(0.35).alpha(0.0).setDuration(200).withLayer().withEndAction(RemoveWindow()).start()
                     except Exception:
-                        pass
+                        try: canvas.removeView(window_view)
+                        except Exception: pass
                 if module_id in z_order:
                     z_order.remove(module_id)
                 _save_workspace_state()
@@ -1042,22 +1044,26 @@ class CoreWorkspace:
                 shell = Frame(act)
                 shell_bg = Shape()
                 shell_bg.setShape(Shape.RECTANGLE)
-                shell_bg.setColor(_safe_color("#9C10151F"))
+                shell_bg.setColor(_safe_color("#FF111117"))
                 shell_bg.setCornerRadius(float(dp(15)))
-                shell_bg.setStroke(dp(1), _safe_color("#52FFFFFF"))
-                glass_bg = self._make_liquid_glass_bg(dp, 15, True, 18)
+                shell_bg.setStroke(dp(1), _safe_color("#262634"))
+                glass_bg = self._make_glass_background(dp, 15, True)
                 shell.setBackground(glass_bg if glass_bg is not None else shell_bg)
                 shell_glow = self._attach_breathing_stroke(shell, shell.getBackground(), dp, 1900)
-                shell.setClipToOutline(True)
                 try:
-                    self._apply_neon_card_style(shell, dp, 14)
+                    shell.setFrameRate(120.0, 0)
                 except Exception:
                     pass
-                w = int(self.get_setting("nc_workspace_%s_w" % module_id, max_w))
+                shell.setClipToOutline(True)
+                try:
+                    shell.setElevation(float(dp(18)))
+                except Exception:
+                    pass
+                w = int(self.get_setting("nc_workspace_%s_w" % module_id, start_w))
                 h = int(self.get_setting("nc_workspace_%s_h" % module_id, min(max_h, dp(340))))
                 w = max(min_w, min(max_w, w))
                 h = max(min_h, min(max_h, h))
-                x = int(self.get_setting("nc_workspace_%s_x" % module_id, max(dp(8), (sw - w) // 2)))
+                x = int(self.get_setting("nc_workspace_%s_x" % module_id, dp(12)))
                 y = int(self.get_setting("nc_workspace_%s_y" % module_id, max(dp(60), (sh - h) // 2)))
                 x = max(0, min(max(0, sw - w), x))
                 y = max(sb_h + dp(56), min(max(sb_h + dp(56), sh - nav_h - dp(68) - h), y))
@@ -1108,18 +1114,11 @@ class CoreWorkspace:
                 windows[module_id] = {"view": shell, "scroll": scroll, "contents": contents, "minimize": minimize, "pulse": shell_glow}
                 canvas.addView(shell)
                 shell.setAlpha(0.0)
-                shell.setScaleX(0.84)
-                shell.setScaleY(0.84)
+                shell.setTranslationY(float(dp(160)))
+                shell.setScaleX(0.35)
+                shell.setScaleY(0.35)
                 Overshoot = jclass("android.view.animation.OvershootInterpolator")
-                shell.setLayerType(View.LAYER_TYPE_HARDWARE, None)
-                class _WindowIntroEnd(dynamic_proxy(jclass("java.lang.Runnable"))):
-                    def run(self_end):
-                        try:
-                            shell.setLayerType(View.LAYER_TYPE_NONE, None)
-                            shell.requestLayout()
-                        except Exception:
-                            pass
-                shell.animate().alpha(1.0).scaleX(1.0).scaleY(1.0).setDuration(260).setInterpolator(Overshoot(0.75)).withLayer().withEndAction(_WindowIntroEnd()).start()
+                shell.animate().translationY(0.0).alpha(1.0).scaleX(1.0).scaleY(1.0).setDuration(260).setInterpolator(Overshoot(0.85)).withLayer().start()
                 _focus(module_id)
 
                 if mod is None or not hasattr(mod, "get_settings_items"):
@@ -1165,8 +1164,7 @@ class CoreWorkspace:
                             row_bg.setColor(_safe_color("#111117"))
                             row_bg.setStroke(dp(1), _safe_color("#23232F"))
                             row_bg.setCornerRadius(float(dp(10)))
-                            row.setBackground(self._make_liquid_glass_bg(dp, 10, False, 8))
-                            self._apply_neon_card_style(row, dp, 10)
+                            row.setBackground(row_bg)
                             row_lp = Linear.LayoutParams(-1, -2)
                             row_lp.bottomMargin = dp(5)
                             contents.addView(row, row_lp)
@@ -1361,14 +1359,7 @@ class CoreWorkspace:
 
                 class Minimize(dynamic_proxy(Click)):
                     def onClick(self_cb, view):
-                        if scroll.getVisibility() == View.VISIBLE:
-                            scroll.setVisibility(View.GONE)
-                            resize.setVisibility(View.GONE)
-                            minimize.setText("□")
-                        else:
-                            scroll.setVisibility(View.VISIBLE)
-                            resize.setVisibility(View.VISIBLE)
-                            minimize.setText("—")
+                        _close_window(module_id)
                 minimize.setOnClickListener(Minimize())
                 class CloseWindow(dynamic_proxy(Click)):
                     def onClick(self_cb, view):
@@ -1380,14 +1371,15 @@ class CoreWorkspace:
             def _make_open_tab(mid, tab_label, cid):
                 class OpenTab(dynamic_proxy(Click)):
                     def onClick(self_cb, view):
-                        _open_window(mid, tab_label, cid)
+                        if mid in windows: _close_window(mid)
+                        else: _open_window(mid, tab_label, cid)
                 return OpenTab()
 
             for module_id, label, cloud_id in modules:
                 tab = Linear(act)
-                tab.setOrientation(Linear.VERTICAL)
+                tab.setOrientation(Linear.HORIZONTAL)
                 tab.setGravity(Gravity.CENTER)
-                tab.setPadding(dp(12), dp(6), dp(12), dp(4))
+                tab.setPadding(dp(14), dp(9), dp(14), dp(9))
                 tab_bg = Shape()
                 tab_bg.setShape(Shape.RECTANGLE)
                 tab_bg.setColor(_safe_color("#111117"))
@@ -1397,13 +1389,13 @@ class CoreWorkspace:
                 tab_label = TV(act)
                 tab_label.setText(label)
                 tab_label.setTextColor(_safe_color("#FFFFFF"))
-                tab_label.setTextSize(11)
+                tab_label.setTextSize(12)
                 tab_label.setGravity(Gravity.CENTER)
                 tab.addView(tab_label)
                 dot = View(act)
                 dot.setBackgroundColor(_safe_color("#00D2B8"))
                 dot_lp = Linear.LayoutParams(dp(5), dp(5))
-                dot_lp.topMargin = dp(3)
+                dot_lp.leftMargin = dp(6)
                 tab.addView(dot, dot_lp)
                 dot.setVisibility(View.INVISIBLE)
                 tab_lp = Linear.LayoutParams(-2, -2)
@@ -1415,49 +1407,27 @@ class CoreWorkspace:
                 tab.setOnClickListener(_make_open_tab(module_id, label, cloud_id))
                 self._attach_spring_touch(tab)
 
-            closing = [False]
-            def _close_workspace(return_to_bento=None):
-                if closing[0]:
-                    return
-                if return_to_bento is not None:
-                    self._workspace_return_to_bento = bool(return_to_bento)
-                closing[0] = True
-                for module_id, item in list(windows.items()):
-                    _save_geometry(module_id, item["view"])
-                _save_workspace_state()
-                self._stop_parallax_controller(parallax_controller)
-                class RemoveWorkspace(dynamic_proxy(jclass("java.lang.Runnable"))):
-                    def run(self_cb):
-                        try:
-                            root.removeView(overlay)
-                        finally:
-                            self._workspace_close_action = None
-                            should_return = bool(getattr(self, "_workspace_return_to_bento", False))
-                            self._workspace_return_to_bento = False
-                            if should_return:
-                                act_now, _frag_now = self._get_active_activity()
-                                if act_now is not None:
-                                    bento_overlay_now = getattr(self, "_bento_overlay", None)
-                                    if bento_overlay_now is not None:
-                                        bento_overlay_now.setClickable(True)
-                                        bento_overlay_now.setFocusable(True)
-                                        bento_overlay_now.setFocusableInTouchMode(True)
-                                        bento_overlay_now.requestFocus()
-                                        bento_overlay_now.bringToFront()
-                                    else:
-                                        self._open_bento_hub_menu(act_now)
-                overlay.animate().alpha(0.0).setDuration(200).withLayer().withEndAction(RemoveWorkspace()).start()
-            self._workspace_close_action = _close_workspace
             class CloseWorkspace(dynamic_proxy(Click)):
                 def onClick(self_cb, view):
-                    _close_workspace(self._workspace_return_to_bento)
+                    for module_id, item in list(windows.items()):
+                        _save_geometry(module_id, item["view"])
+                    _save_workspace_state()
+                    self._stop_parallax_controller(parallax_controller)
+                    for window_item in list(windows.values()):
+                        try:
+                            pulse = window_item.get("pulse")
+                            if pulse is not None:
+                                pulse.cancel()
+                        except Exception:
+                            pass
+                    try:
+                        root.removeView(overlay)
+                    except Exception:
+                        pass
             close.setOnClickListener(CloseWorkspace())
             self._attach_spring_touch(close)
-            self._attach_overlay_back(overlay, lambda: _close_workspace(self._workspace_return_to_bento))
             top.bringToFront()
             dock_scroll.bringToFront()
-            if self._workspace_return_to_bento and bento_overlay is not None:
-                self._post_glass_sheen(dock_scroll, 240)
             restore_order = saved_z_order + [mid for mid in saved_open_ids if mid not in saved_z_order]
             for restore_id in restore_order:
                 for module_id, label, cloud_id in modules:

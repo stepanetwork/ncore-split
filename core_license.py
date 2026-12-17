@@ -153,12 +153,29 @@ class CoreLicense:
                     headers={"Content-Type": "application/json", "User-Agent": "NullCore-Hub/4"}, method="POST")
                 with urllib.request.urlopen(req, timeout=12) as response:
                     data = json.loads(response.read().decode("utf-8") or "{}")
-                announcement = str(data.get("announcement", "") or "")[:500]
+                announcement = str(data.get("announcement") or data.get("banner") or "")[:500].strip()
                 promo = data.get("promo")
-                if announcement != str(self.get_setting("nc_global_announcement", "") or ""):
-                    self.set_setting("nc_global_announcement", announcement)
-                    if announcement:
-                        self._toast("📣 " + announcement)
+                self.set_setting("nc_global_announcement", announcement)
+                self.set_setting("nc_global_banner", announcement)
+                try:
+                    activity, _fragment = self._get_active_activity()
+                    if activity is not None:
+                        announcement_view = getattr(self, "_bento_announcement_view", None)
+                        connection_view = getattr(self, "_bento_connection_view", None)
+                        def update_sync_views():
+                            try:
+                                if announcement_view is not None:
+                                    announcement_view.setText(("📣  " + announcement) if announcement else "📣  Объявлений пока нет")
+                                if connection_view is not None:
+                                    connection_view.setText("●  API • Online")
+                                    connection_view.setTextColor(_safe_color("#00D2B8"))
+                            except Exception:
+                                pass
+                        activity.runOnUiThread(update_sync_views)
+                except Exception:
+                    pass
+                if announcement:
+                    self._toast("📣 " + announcement)
                 if isinstance(promo, dict):
                     self.set_setting("nc_promo_json", json.dumps(promo))
                     expires_ms = int(promo.get("expires_at", 0) or 0)

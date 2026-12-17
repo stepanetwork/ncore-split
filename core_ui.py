@@ -209,6 +209,7 @@ class CoreUI:
                 menu_state["closing"] = True
                 menu_state["alive"] = False
                 try:
+                    self._cancel_neon_spot_layer(neon_spots)
                     animator = menu_state.get("glow_animator")
                     if animator is not None:
                         animator.cancel()
@@ -273,7 +274,7 @@ class CoreUI:
             pk_title_tv = TextView(activity)
             pk_title_tv.setText("Выбор")
             pk_title_tv.setTextColor(_safe_color("#00A896"))
-            pk_title_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.2)
+            pk_title_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5)
             pk_title_tv.setTypeface(None, Typeface.BOLD)
             pk_title_tv.setLayoutParams(LinearLayout.LayoutParams(0, -2, 1.0))
             pk_hdr.addView(pk_title_tv)
@@ -489,7 +490,7 @@ class CoreUI:
                 close_btn = TextView(activity)
                 close_btn.setText("▲ Свернуть")
                 close_btn.setTextColor(_safe_color("#00A896"))
-                close_btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
+                close_btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.7)
                 close_btn.setPadding(dp(6), dp(2), dp(2), dp(2))
                 hdr.addView(close_btn)
                 parent_body.addView(hdr)
@@ -1046,7 +1047,12 @@ class CoreUI:
             dashboard_scroll.setClipChildren(False)
             dashboard_scroll.setClipToPadding(False)
             dashboard_scroll.addView(dashboard)
+            neon_spots = self._create_neon_spot_layer(activity, dp, -1, -1)
+            if neon_spots is not None:
+                bento_stage.addView(neon_spots, FrameLayout.LayoutParams(-1, -1))
             bento_stage.addView(dashboard_scroll, FrameLayout.LayoutParams(-1, -1))
+            if neon_spots is not None:
+                dashboard_scroll.bringToFront()
             dashboard_tiles = []
             parallax_controller = None
 
@@ -1054,7 +1060,7 @@ class CoreUI:
                 label = TextView(activity)
                 label.setText(str(value))
                 label.setTextColor(_safe_color("#8A8A96"))
-                label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5)
+                label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
                 label.setPadding(0, dp(2), 0, dp(2))
                 return label
 
@@ -1069,7 +1075,7 @@ class CoreUI:
             def _dash_card(title_text, subtitle_text=""):
                 shell = LinearLayout(activity)
                 shell.setOrientation(LinearLayout.VERTICAL)
-                shell.setPadding(dp(11), dp(10), dp(11), dp(10))
+                shell.setPadding(dp(12), dp(11), dp(12), dp(11))
                 glass_bg = self._make_liquid_glass_bg(dp, 14, False, 14)
                 shell.setBackground(glass_bg if glass_bg is not None else _dash_shape("#111117", "#262634", 14))
                 try:
@@ -1086,7 +1092,7 @@ class CoreUI:
                         pass
                 else:
                     heading.setTextColor(Color.WHITE)
-                heading.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.8)
+                heading.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.3)
                 heading.setTypeface(None, Typeface.BOLD)
                 shell.addView(heading)
                 if subtitle_text:
@@ -1107,7 +1113,7 @@ class CoreUI:
                 row.setClipChildren(False)
                 row.setClipToPadding(False)
                 lp = LinearLayout.LayoutParams(-1, dp(height_dp))
-                lp.bottomMargin = dp(7)
+                lp.bottomMargin = dp(8)
                 dashboard.addView(row, lp)
                 for index, card in enumerate((left, right)):
                     child_lp = LinearLayout.LayoutParams(0, -1, 1.0)
@@ -1121,9 +1127,9 @@ class CoreUI:
                 button = TextView(activity)
                 button.setText(label)
                 button.setTextColor(Color.WHITE if primary else _safe_color("#8A8A96"))
-                button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.8)
+                button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.0)
                 button.setGravity(Gravity.CENTER)
-                button.setPadding(dp(5), dp(5), dp(5), dp(5))
+                button.setPadding(dp(6), dp(6), dp(6), dp(6))
                 button.setBackground(_dash_shape("#171720" if primary else "#111117", "#23232F", 10))
                 lp = LinearLayout.LayoutParams(-1, -2)
                 lp.bottomMargin = dp(4)
@@ -1209,7 +1215,7 @@ class CoreUI:
                 module_label = TextView(activity)
                 module_label.setText(str(module_meta.get("name", module_id)))
                 module_label.setTextColor(Color.WHITE)
-                module_label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
+                module_label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.1)
                 module_label.setLayoutParams(LinearLayout.LayoutParams(0, -2, 1.0))
                 module_row.addView(module_label)
                 if module_meta.get("has_switch"):
@@ -1238,7 +1244,7 @@ class CoreUI:
                 module_row.setOnClickListener(_make_module_open())
                 module_col.addView(module_row)
             layout_scale = max(0.92, min(1.08, (float(avail_h) / density) / 600.0))
-            _dash_row(tools_card, modules_card, int(232 * layout_scale))
+            _dash_row(tools_card, modules_card, int(258 * layout_scale))
 
             # 3. Wide version, Worker health and global announcement.
             status_card = _dash_card("nullcore v5.1")
@@ -1251,7 +1257,7 @@ class CoreUI:
             connection.setTextColor(_safe_color("#8A8A96"))
             connection.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0)
             status_card.addView(connection)
-            announcement = str(self.get_setting("nc_global_announcement", "") or "").strip()
+            announcement = str(self.get_setting("nc_global_announcement", "") or self.get_setting("nc_global_banner", "") or "").strip()
             banner = TextView(activity)
             banner.setText(("📣  " + announcement) if announcement else "📣  Объявлений пока нет")
             banner.setTextColor(Color.WHITE)
@@ -1259,7 +1265,9 @@ class CoreUI:
             banner.setMaxLines(2)
             banner.setPadding(0, dp(5), 0, 0)
             status_card.addView(banner)
-            status_lp = LinearLayout.LayoutParams(-1, dp(int(96 * layout_scale)))
+            self._bento_announcement_view = banner
+            self._bento_connection_view = connection
+            status_lp = LinearLayout.LayoutParams(-1, dp(int(107 * layout_scale)))
             status_lp.bottomMargin = dp(7)
             dashboard.addView(status_card, status_lp)
             def _ping_worker():
@@ -1392,13 +1400,13 @@ class CoreUI:
                     self._toast("Не удалось запросить очистку: " + str(exc), error=True)
             _dash_action(management, "⌫  Очистить кэш", _confirm_clear_cache)
             _dash_action(management, "Закрыть меню", _close_menu)
-            _dash_row(profile, behavior, int(158 * layout_scale))
-            _dash_row(promo, management, int(146 * layout_scale))
+            _dash_row(profile, behavior, int(176 * layout_scale))
+            _dash_row(promo, management, int(162 * layout_scale))
 
             bottom_spacer = View(activity)
             bottom_spacer.setClickable(True)
             bottom_spacer.setBackgroundColor(Color.TRANSPARENT)
-            bottom_spacer.setLayoutParams(LinearLayout.LayoutParams(-1, dp(26)))
+            bottom_spacer.setLayoutParams(LinearLayout.LayoutParams(-1, dp(22)))
             class BottomSpacerClick(dynamic_proxy(OnClickListener)):
                 def onClick(self_cb, view):
                     _close_menu()
