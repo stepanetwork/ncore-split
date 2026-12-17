@@ -84,9 +84,9 @@ class CoreAI:
                 except Exception: detail = {}
                 err = detail.get("error", "AI request failed")
                 if isinstance(err, dict): err = err.get("message", "AI request failed")
-                if callback: callback(None, str(err))
+                if callback: callback(None, f"⚠️ Ошибка сервера (HTTP {exc.code}): {err}")
             except Exception as exc:
-                if callback: callback(None, str(exc))
+                if callback: callback(None, "⚠️ Ошибка сети: " + str(exc))
         threading.Thread(target=request_worker, daemon=True).start()
 
     def _ai_copy(self, text):
@@ -382,125 +382,323 @@ class CoreAI:
             Color = jclass("android.graphics.Color")
             GradientDrawable = jclass("android.graphics.drawable.GradientDrawable")
             TypedValue = jclass("android.util.TypedValue")
-            OnClickListener = jclass("android.view.View$OnClickListener")
+            ValueAnimator = jclass("android.animation.ValueAnimator")
+            UpdateListener = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
+            GlobalLayoutListener = jclass("android.view.ViewTreeObserver$OnGlobalLayoutListener")
+            Rect = jclass("android.graphics.Rect")
             density = float(activity.getResources().getDisplayMetrics().density)
             dp = lambda value: int(float(value) * density)
             decor = activity.getWindow().getDecorView()
+            screen_h = int(activity.getResources().getDisplayMetrics().heightPixels)
+            try:
+                nav_h = int(self._get_navigation_bar_height(activity, dp))
+            except Exception:
+                nav_h = dp(24)
+
+            # A touch-through bottom wash, with color and opacity fading softly upward.
+            glow = FrameLayout(activity)
+            glow.setClickable(False)
+            glow.setFocusable(False)
+            glow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO)
+            glow_bg = GradientDrawable()
+            glow_bg.setShape(GradientDrawable.RECTANGLE)
+            GradientOrientation = jclass("android.graphics.drawable.GradientDrawable$Orientation")
+            glow_bg.setOrientation(GradientOrientation.BOTTOM_TOP)
+            glow_bg.setColors(self._to_int_arr([_i32(0x552563EB), _i32(0x449D4EDD), _i32(0x3300D2B8), _i32(0x00000000)]))
+            glow.setBackground(glow_bg)
+            glow_lp = FrameLayout.LayoutParams(-1, dp(220), Gravity.BOTTOM)
+            decor.addView(glow, glow_lp)
+            glow_anim = ValueAnimator.ofFloat(0.75, 1.0)
+            glow_anim.setDuration(2400)
+            glow_anim.setRepeatCount(-1)
+            glow_anim.setRepeatMode(ValueAnimator.REVERSE)
+            class GlowOpacity(dynamic_proxy(UpdateListener)):
+                def onAnimationUpdate(self_cb, animator):
+                    try:
+                        glow.setAlpha(float(animator.getAnimatedValue()))
+                    except Exception:
+                        pass
+            glow_listener = GlowOpacity()
+            glow_anim.addUpdateListener(glow_listener)
+            glow_anim.start()
+
             overlay = FrameLayout(activity)
             overlay.setClickable(False)
-            overlay.setFocusableInTouchMode(False)
-            overlay.setBackgroundColor(_i32(0x00000000))
+            overlay.setFocusable(False)
             sheet = FrameLayout(activity)
-            bg = GradientDrawable(); bg.setColor(_i32(0xF51A1B26)); bg.setCornerRadii([dp(26),dp(26),dp(26),dp(26),0,0,0,0])
-            sheet.setBackground(bg)
+            sheet.setClickable(True)
             sheet.setClipChildren(False)
+            sheet.setClipToPadding(False)
+            surface = GradientDrawable()
+            surface.setShape(GradientDrawable.RECTANGLE)
+            surface.setColor(_i32(0xD9141821))
+            surface.setCornerRadius(float(dp(28)))
+            surface.setStroke(dp(1), _i32(0x38FFFFFF))
+            sheet.setBackground(surface)
+            sheet.setElevation(float(dp(12)))
+
             content = LinearLayout(activity)
             content.setOrientation(LinearLayout.VERTICAL)
-            content.setPadding(dp(16), dp(12), dp(16), dp(12))
-            sheet.setLayerType(View.LAYER_TYPE_HARDWARE, None)
-            glows = []
-            for color, size, x, y, duration in ((_i32(0x667D45FF), 170, .12, .18, 9000), (_i32(0x5540DFFF), 210, .76, .38, 11000), (_i32(0x553B65FF), 145, .45, .78, 10000)):
-                glow = View(activity)
-                glow_shape = GradientDrawable(); glow_shape.setShape(GradientDrawable.OVAL); glow_shape.setColor(color); glow.setBackground(glow_shape); glow.setAlpha(.48)
-                glow_lp = FrameLayout.LayoutParams(dp(size), dp(size), Gravity.TOP|Gravity.LEFT); glow_lp.leftMargin = int(activity.getResources().getDisplayMetrics().widthPixels*x); glow_lp.topMargin = dp(52)+int(activity.getResources().getDisplayMetrics().heightPixels*.18*y)
-                sheet.addView(glow, 0, glow_lp)
-                ValueAnimator = jclass("android.animation.ValueAnimator")
-                UpdateListener = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
-                animator = ValueAnimator.ofFloat(0.0, 1.0)
-                animator.setDuration(duration); animator.setRepeatCount(-1); animator.setRepeatMode(ValueAnimator.RESTART)
-                import math
-                def make_glow_listener(target):
-                    class GlowUpdate(dynamic_proxy(UpdateListener)):
-                        def onAnimationUpdate(self_cb, value):
-                            try:
-                                phase = float(value.getAnimatedValue())
-                                target.setRotation(phase * 360.0)
-                                target.setAlpha(0.25 + 0.25 * (0.5 + 0.5 * math.sin(phase * 6.28318)))
-                            except Exception: pass
-                    return GlowUpdate()
-                animator.addUpdateListener(make_glow_listener(glow))
-                animator.start(); glows.append(animator)
-            self._ai_glow_animators = glows
-            content.setBackgroundColor(_i32(0x00000000))
+            content.setPadding(dp(10), dp(7), dp(10), dp(7))
             sheet.addView(content, FrameLayout.LayoutParams(-1, -1))
-            title = TextView(activity); tier, limit = self._ai_tier_quota()
+
+            tier, limit = self._ai_tier_quota()
+            title_row = LinearLayout(activity)
+            title_row.setOrientation(LinearLayout.HORIZONTAL)
+            title_row.setGravity(Gravity.CENTER_VERTICAL)
+            title = TextView(activity)
             title.setText("●  " + self._ai_name() + "   " + tier + (" • ∞" if tier == "OWNER" else " • квота " + str(limit) + "/день"))
-            title.setVisibility(View.GONE)
-            title.setTextColor(_i32(0xFF8DF8ED)); title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16); title.setPadding(0, dp(4), 0, dp(10))
-            content.addView(title)
-            top = LinearLayout(activity); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.RIGHT)
-            def button(label, callback):
-                v=TextView(activity); v.setText(label); v.setTextColor(Color.WHITE); v.setTextSize(16); v.setGravity(Gravity.CENTER); v.setPadding(dp(10),dp(4),dp(10),dp(4)); v.setOnClickListener(self._ai_click_listener(callback)); top.addView(v)
-            button("✂️", lambda:self._ai_select_screen(activity)); button("⚙", lambda:self._ai_settings(activity)); button("✕", lambda:self._ai_close_sheet(activity, overlay))
-            content.addView(top); top.setVisibility(View.GONE)
-            scroll = ScrollView(activity); scroll.setFillViewport(False)
-            transcript = LinearLayout(activity); transcript.setOrientation(LinearLayout.VERTICAL); scroll.addView(transcript)
-            content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1.0)); scroll.setVisibility(View.GONE)
+            title.setTextColor(_i32(0xFF8DF8ED))
+            title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13)
+            title.setLayoutParams(LinearLayout.LayoutParams(0, -2, 1.0))
+            title_row.addView(title)
+            history_button = TextView(activity)
+            history_button.setText("◷")
+            history_button.setTextColor(Color.WHITE)
+            history_button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 19)
+            history_button.setGravity(Gravity.CENTER)
+            history_button.setPadding(dp(8), dp(3), dp(8), dp(3))
+            title_row.addView(history_button)
+            close_button = TextView(activity)
+            close_button.setText("✕")
+            close_button.setTextColor(_i32(0xFFB9BEC9))
+            close_button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17)
+            close_button.setGravity(Gravity.CENTER)
+            close_button.setPadding(dp(8), dp(3), dp(3), dp(3))
+            title_row.addView(close_button)
+            title_row.setVisibility(View.GONE)
+            content.addView(title_row)
+
+            scroll = ScrollView(activity)
+            scroll.setFillViewport(False)
+            scroll.setVerticalScrollBarEnabled(False)
+            transcript = LinearLayout(activity)
+            transcript.setOrientation(LinearLayout.VERTICAL)
+            transcript.setPadding(dp(8), dp(8), dp(8), dp(8))
+            transcript_bg = GradientDrawable()
+            transcript_bg.setShape(GradientDrawable.RECTANGLE)
+            transcript_bg.setColor(_i32(0xE60B0F17))
+            transcript_bg.setCornerRadius(float(dp(24)))
+            scroll.setBackground(transcript_bg)
+            scroll.addView(transcript, ScrollView.LayoutParams(-1, -2))
+            max_chat_h = int(screen_h * 0.52)
+            scroll_lp = LinearLayout.LayoutParams(-1, max_chat_h)
+            scroll_lp.topMargin = dp(5)
+            scroll_lp.bottomMargin = dp(6)
+            scroll.setVisibility(View.GONE)
+            content.addView(scroll, scroll_lp)
+
             history = self._ai_history()
             def append_message(role, value):
-                bubble=TextView(activity); bubble.setText(str(value)); bubble.setTextColor(Color.WHITE); bubble.setTextSize(14); bubble.setPadding(dp(12),dp(9),dp(12),dp(9)); bubble.setBackgroundColor(_i32(0x5530C9BD) if role=="user" else _i32(0x332D2D3A))
-                lp=LinearLayout.LayoutParams(-1,-2); lp.bottomMargin=dp(7); transcript.addView(bubble,lp)
-                if role=="assistant":
-                    actions=LinearLayout(activity); actions.setOrientation(LinearLayout.HORIZONTAL)
-                    for text,fn in (("📋 Копировать",lambda value=value:self._ai_copy(value)),("📤 В чат",lambda value=value:self._ai_share_to_chat(value, activity))):
-                        act=TextView(activity); act.setText(text); act.setTextColor(_i32(0xFF8DF8ED)); act.setTextSize(11); act.setPadding(dp(8),dp(3),dp(10),dp(6)); act.setOnClickListener(self._ai_click_listener(fn)); actions.addView(act)
+                row = LinearLayout(activity)
+                row.setOrientation(LinearLayout.HORIZONTAL)
+                row.setGravity(Gravity.CENTER_VERTICAL | (Gravity.RIGHT if role == "user" else Gravity.LEFT))
+                bubble = TextView(activity)
+                bubble.setText(str(value))
+                bubble.setTextColor(Color.WHITE)
+                bubble.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14)
+                bubble.setPadding(dp(12), dp(9), dp(12), dp(9))
+                bubble.setMaxWidth(int(activity.getResources().getDisplayMetrics().widthPixels * 0.78))
+                bubble_bg = GradientDrawable()
+                bubble_bg.setShape(GradientDrawable.RECTANGLE)
+                bubble_bg.setColor(_i32(0x5530C9BD) if role == "user" else _i32(0x332D2D3A))
+                bubble_bg.setCornerRadius(float(dp(18)))
+                bubble.setBackground(bubble_bg)
+                row.addView(bubble, LinearLayout.LayoutParams(-2, -2))
+                row_lp = LinearLayout.LayoutParams(-1, -2)
+                row_lp.bottomMargin = dp(4)
+                transcript.addView(row, row_lp)
+                if role == "assistant":
+                    actions = LinearLayout(activity)
+                    actions.setOrientation(LinearLayout.HORIZONTAL)
+                    for label, action in (("📋 Копировать", lambda value=str(value): self._ai_copy(value)), ("📤 В чат", lambda value=str(value): self._ai_share_to_chat(value, activity))):
+                        item = TextView(activity)
+                        item.setText(label)
+                        item.setTextColor(_i32(0xFF8DF8ED))
+                        item.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11)
+                        item.setPadding(dp(8), dp(2), dp(10), dp(5))
+                        item.setOnClickListener(self._ai_click_listener(action))
+                        actions.addView(item)
                     transcript.addView(actions)
-            for item in history[-20:]: append_message(str(item.get("role","user")), str(item.get("content","")))
-            entryrow=LinearLayout(activity); entryrow.setOrientation(LinearLayout.HORIZONTAL); entryrow.setGravity(Gravity.CENTER_VERTICAL)
-            field=EditText(activity); field.setSingleLine(False); field.setHint("Спросить Володю..."); field.setTextColor(Color.WHITE); field.setHintTextColor(_i32(0xFF8E8E98)); field.setTextSize(14); field.setBackgroundColor(_i32(0x33FFFFFF)); field.setPadding(dp(12),dp(8),dp(12),dp(8));
-            if initial_prompt: field.setText(str(initial_prompt))
-            entryrow.addView(field, LinearLayout.LayoutParams(0,dp(48),1.0))
-            history_button=TextView(activity); history_button.setText("◷"); history_button.setTextSize(17); history_button.setGravity(Gravity.CENTER); history_button.setPadding(dp(5),0,dp(5),0); history_button.setOnClickListener(self._ai_click_listener(lambda:expand_sheet())); entryrow.addView(history_button)
-            clip=TextView(activity); clip.setText("✂️"); clip.setTextSize(18); clip.setGravity(Gravity.CENTER); clip.setPadding(dp(7),0,dp(7),0); clip.setOnClickListener(self._ai_click_listener(lambda:self._ai_select_screen(activity))); entryrow.addView(clip)
-            mic=TextView(activity); mic.setText("〰️🎙"); mic.setTextSize(19); mic.setGravity(Gravity.CENTER); mic.setPadding(dp(10),0,dp(10),0); mic.setOnClickListener(self._ai_click_listener(lambda:self._ai_start_speech(activity,field))); entryrow.addView(mic)
-            send=TextView(activity); send.setText("➤"); send.setTextSize(22); send.setTextColor(_i32(0xFF00D2B8)); send.setGravity(Gravity.CENTER); send.setPadding(dp(10),0,dp(4),0); entryrow.addView(send)
+                return bubble
+
+            for item in history[-20:]:
+                append_message(str(item.get("role", "user")), str(item.get("content", "")))
+
+            entryrow = LinearLayout(activity)
+            entryrow.setOrientation(LinearLayout.HORIZONTAL)
+            entryrow.setGravity(Gravity.CENTER_VERTICAL)
+            entryrow.setMinimumHeight(dp(52))
+            def capsule_button(label, callback, size=20):
+                item = TextView(activity)
+                item.setText(label)
+                item.setTextColor(Color.WHITE)
+                item.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
+                item.setGravity(Gravity.CENTER)
+                item.setPadding(dp(5), 0, dp(5), 0)
+                item.setOnClickListener(self._ai_click_listener(callback))
+                return item
+            clip = capsule_button("✂️", lambda: self._ai_select_screen(activity), 19)
+            entryrow.addView(clip, LinearLayout.LayoutParams(dp(38), dp(46)))
+            settings = capsule_button("⚙", lambda: self._ai_settings(activity), 19)
+            entryrow.addView(settings, LinearLayout.LayoutParams(dp(36), dp(46)))
+            field = EditText(activity)
+            field.setSingleLine(True)
+            field.setHint("Спросить Володю...")
+            field.setTextColor(Color.WHITE)
+            field.setHintTextColor(_i32(0xFF8E929E))
+            field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15)
+            field.setBackgroundColor(_i32(0x00000000))
+            field.setPadding(dp(6), dp(5), dp(4), dp(5))
+            if initial_prompt:
+                field.setText(str(initial_prompt))
+            entryrow.addView(field, LinearLayout.LayoutParams(0, dp(48), 1.0))
+            mic = capsule_button("🎤", lambda: self._ai_start_speech(activity, field), 19)
+            entryrow.addView(mic, LinearLayout.LayoutParams(dp(42), dp(46)))
+            send = TextView(activity)
+            send.setText("↑")
+            send.setTextColor(Color.WHITE)
+            send.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22)
+            send.setGravity(Gravity.CENTER)
+            send_bg = GradientDrawable()
+            send_bg.setShape(GradientDrawable.OVAL)
+            send_bg.setColor(_i32(0xFF252A35))
+            send.setBackground(send_bg)
+            entryrow.addView(send, LinearLayout.LayoutParams(dp(42), dp(42)))
+            content.addView(entryrow)
+
             def expand_sheet():
                 try:
-                    title.setVisibility(View.VISIBLE); top.setVisibility(View.VISIBLE); scroll.setVisibility(View.VISIBLE)
+                    title_row.setVisibility(View.VISIBLE)
+                    scroll.setVisibility(View.VISIBLE)
+                    scroll.post(lambda: scroll.fullScroll(View.FOCUS_DOWN))
                     params = sheet.getLayoutParams()
                     start_height = int(params.height)
-                    target_height = int(activity.getResources().getDisplayMetrics().heightPixels * 0.72)
-                    ValueAnimator = jclass("android.animation.ValueAnimator")
-                    Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
+                    target_height = min(int(screen_h * 0.88), max_chat_h + dp(132))
                     animator = ValueAnimator.ofInt(start_height, target_height)
-                    animator.setDuration(320)
-                    class ResizeUpdate(dynamic_proxy(Update)):
+                    animator.setDuration(280)
+                    class ResizeUpdate(dynamic_proxy(UpdateListener)):
                         def onAnimationUpdate(self_cb, value):
-                            params.height = int(value.getAnimatedValue())
-                            sheet.setLayoutParams(params)
-                    animator.addUpdateListener(ResizeUpdate())
+                            try:
+                                params.height = int(value.getAnimatedValue())
+                                sheet.setLayoutParams(params)
+                            except Exception:
+                                pass
+                    resize_listener = ResizeUpdate()
+                    animator.addUpdateListener(resize_listener)
                     animator.start()
+                    self._ai_expand_animator = animator
                 except Exception:
-                    pass
-            button("◷", expand_sheet)
-            def send_prompt(_p=None,_v=None):
-                prompt=str(field.getText()).strip()
-                if not prompt:return
+                    title_row.setVisibility(View.VISIBLE)
+                    scroll.setVisibility(View.VISIBLE)
+
+            history_button.setOnClickListener(self._ai_click_listener(expand_sheet))
+            close_button.setOnClickListener(self._ai_click_listener(lambda: self._ai_close_sheet(activity, overlay)))
+
+            def send_prompt(_view=None):
+                prompt = str(field.getText()).strip()
+                if not prompt:
+                    return
                 expand_sheet()
-                field.setText(""); append_message("user",prompt); history.append({"role":"user","content":prompt}); self._ai_save_history(history)
+                field.setText("")
+                append_message("user", prompt)
+                typing = append_message("assistant", "Володя печатает...")
+                history.append({"role": "user", "content": prompt})
+                self._ai_save_history(history)
                 send.setEnabled(False)
-                def finished(data,error):
+                def finished(data, error):
                     def update():
                         send.setEnabled(True)
-                        if error: append_message("assistant","Ошибка: "+str(error)); return
-                        answer=str(data.get("reply","")); append_message("assistant",answer); history.append({"role":"assistant","content":answer}); self._ai_save_history(history)
-                        title.setText("●  " + self._ai_name() + "   " + str(data.get("tier",tier)) + (" • ∞" if data.get("tier")=="OWNER" else " • " + str(data.get("used",0)) + "/" + str(data.get("limit",limit))))
-                    try: activity.runOnUiThread(update)
-                    except Exception: update()
-                self._ai_post(prompt,history=history[:-1],callback=finished)
-            send.setOnClickListener(self._ai_click_listener(send_prompt)); entryrow.setPadding(0,dp(8),0,0); content.addView(entryrow)
-            frame_lp=FrameLayout.LayoutParams(-1, dp(82), Gravity.BOTTOM); overlay.addView(sheet,frame_lp)
-            decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_add_neon_frame(activity, decor, dp); self._ai_overlay=overlay; self._ai_sheet=sheet; self._ai_history_runtime=history
-            sheet.setTranslationY(float(dp(80))); sheet.animate().translationY(0.0).setDuration(260).start()
-            overlay.setFocusable(False); overlay.setFocusableInTouchMode(False)
+                        if error:
+                            typing.setText(str(error))
+                            return
+                        answer = str(data.get("reply", ""))
+                        typing.setText(answer)
+                        history.append({"role": "assistant", "content": answer})
+                        self._ai_save_history(history)
+                        title.setText("●  " + self._ai_name() + "   " + str(data.get("tier", tier)) + (" • ∞" if data.get("tier") == "OWNER" else " • " + str(data.get("used", 0)) + "/" + str(data.get("limit", limit))))
+                        actions = LinearLayout(activity)
+                        actions.setOrientation(LinearLayout.HORIZONTAL)
+                        for label, action in (("📋 Копировать", lambda: self._ai_copy(answer)), ("📤 В чат", lambda: self._ai_share_to_chat(answer, activity))):
+                            item = TextView(activity)
+                            item.setText(label)
+                            item.setTextColor(_i32(0xFF8DF8ED))
+                            item.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11)
+                            item.setPadding(dp(8), dp(2), dp(10), dp(5))
+                            item.setOnClickListener(self._ai_click_listener(action))
+                            actions.addView(item)
+                        transcript.addView(actions)
+                        scroll.post(lambda: scroll.fullScroll(View.FOCUS_DOWN))
+                    try:
+                        activity.runOnUiThread(update)
+                    except Exception:
+                        update()
+                self._ai_post(prompt, history=history[:-1], callback=finished)
+            send.setOnClickListener(self._ai_click_listener(send_prompt))
+            field.setOnEditorActionListener(dynamic_proxy(jclass("android.widget.TextView$OnEditorActionListener"), {"onEditorAction": lambda _p, _v, _action, _event: (send_prompt(), True)[1]}))
+
+            frame_lp = FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM)
+            frame_lp.leftMargin = dp(14)
+            frame_lp.rightMargin = dp(14)
+            frame_lp.bottomMargin = nav_h + dp(14)
+            overlay.addView(sheet, frame_lp)
+            decor.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+            sheet.setTranslationY(float(dp(80)))
+            sheet.setAlpha(0.0)
+            sheet.animate().translationY(0.0).alpha(1.0).setDuration(240).start()
+
+            state = {"last_kb": 0}
+            owner = self
+            class KeyboardLayoutListener(dynamic_proxy(GlobalLayoutListener)):
+                def onGlobalLayout(self_cb):
+                    try:
+                        visible = Rect()
+                        decor.getWindowVisibleDisplayFrame(visible)
+                        root_h = int(decor.getRootView().getHeight())
+                        kb_h = max(0, root_h - int(visible.bottom))
+                        shift = -float(kb_h) if kb_h > dp(100) else 0.0
+                        if state["last_kb"] != kb_h:
+                            state["last_kb"] = kb_h
+                            sheet.setTranslationY(shift)
+                            glow.setTranslationY(shift)
+                    except Exception:
+                        pass
+            layout_listener = KeyboardLayoutListener()
+            observer = decor.getViewTreeObserver()
+            observer.addOnGlobalLayoutListener(layout_listener)
+            self._ai_keyboard_observer = observer
+            self._ai_keyboard_listener = layout_listener
+            self._ai_glow_view = glow
+            self._ai_glow_animators = [glow_anim]
+            self._ai_overlay = overlay
+            self._ai_sheet = sheet
+            self._ai_history_runtime = history
+            self._ai_open_dialog = True
+            if initial_prompt:
+                expand_sheet()
         except Exception as exc:
-            self._toast("ИИ: не удалось открыть окно: "+str(exc),error=True)
+            self._toast("ИИ: не удалось открыть окно: " + str(exc), error=True)
 
     def _ai_close_sheet(self, activity=None, overlay=None):
         overlay = overlay or getattr(self,"_ai_overlay",None)
         if overlay is not None:
             try: overlay.getParent().removeView(overlay)
             except Exception: pass
+        observer = getattr(self, "_ai_keyboard_observer", None)
+        listener = getattr(self, "_ai_keyboard_listener", None)
+        if observer is not None and listener is not None:
+            try:
+                observer.removeOnGlobalLayoutListener(listener)
+            except Exception:
+                try: observer.removeGlobalOnLayoutListener(listener)
+                except Exception: pass
+        self._ai_keyboard_observer = None
+        self._ai_keyboard_listener = None
+        glow = getattr(self, "_ai_glow_view", None)
+        if glow is not None:
+            try: glow.getParent().removeView(glow)
+            except Exception: pass
+        self._ai_glow_view = None
         self._ai_overlay=None; self._ai_sheet=None
         neon = getattr(self, "_ai_neon_frame", None)
         if neon is not None:

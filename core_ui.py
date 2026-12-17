@@ -1148,7 +1148,7 @@ class CoreUI:
             tools_card = _dash_card("ИНСТРУМЕНТЫ")
             _dash_action(tools_card, "🔐  Шифр / Криптер", lambda: self._export_encrypted_bundle(0), True)
             _dash_action(tools_card, "↻  Обновление модулей (OTA)", lambda: self._sync_all_modules())
-            _dash_action(tools_card, "⚙  Настройки ядра", lambda: self._navigate_to_page("main"))
+            _dash_action(tools_card, "⚙  Настройки ядра", lambda: self._open_core_settings_dialog(activity))
             try:
                 owner_user = int(self._get_my_id()) == 8180485366
             except Exception:
@@ -1829,6 +1829,117 @@ class CoreUI:
         except Exception:
             pass
         return items
+
+    def _open_core_settings_dialog(self, activity=None):
+        activity = activity or self._get_active_activity()[0]
+        if activity is None:
+            self._toast("Нет активного окна", error=True)
+            return
+        try:
+            Frame = jclass("android.widget.FrameLayout")
+            Linear = jclass("android.widget.LinearLayout")
+            Text = jclass("android.widget.TextView")
+            View = jclass("android.view.View")
+            Gravity = jclass("android.view.Gravity")
+            Color = jclass("android.graphics.Color")
+            TypedValue = jclass("android.util.TypedValue")
+            OnClickListener = jclass("android.view.View$OnClickListener")
+            Shape = jclass("android.graphics.drawable.GradientDrawable")
+            Builder = jclass("android.app.AlertDialog$Builder")
+            density = float(activity.getResources().getDisplayMetrics().density)
+            dp = lambda value: int(float(value) * density)
+            panel = Linear(activity)
+            panel.setOrientation(Linear.VERTICAL)
+            panel.setPadding(dp(14), dp(10), dp(14), dp(10))
+            glass = Shape()
+            glass.setShape(Shape.RECTANGLE)
+            glass.setColor(_safe_color("#E6101520"))
+            glass.setCornerRadius(float(dp(24)))
+            glass.setStroke(dp(1), _safe_color("#38FFFFFF"))
+            panel.setBackground(glass)
+            dialog = Builder(activity).setTitle("⚙ Настройки ядра").setView(panel).create()
+
+            def add_action(label, callback):
+                item = Text(activity)
+                item.setText(label)
+                item.setTextColor(Color.WHITE)
+                item.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14)
+                item.setGravity(Gravity.CENTER_VERTICAL)
+                item.setPadding(dp(13), dp(13), dp(13), dp(13))
+                shape = Shape()
+                shape.setShape(Shape.RECTANGLE)
+                shape.setColor(_safe_color("#331F2A38"))
+                shape.setCornerRadius(float(dp(16)))
+                shape.setStroke(dp(1), _safe_color("#2638FFFFFF"))
+                item.setBackground(shape)
+                params = Linear.LayoutParams(-1, -2)
+                params.bottomMargin = dp(7)
+                panel.addView(item, params)
+                class ActionClick(dynamic_proxy(OnClickListener)):
+                    def onClick(self_cb, view):
+                        try:
+                            dialog.dismiss()
+                        except Exception:
+                            pass
+                        callback()
+                item.setOnClickListener(ActionClick())
+
+            def restart_setup():
+                try:
+                    self.set_setting("nc_onboarding_done_v13", False)
+                    self.onboarding_showing = False
+                    self._reset_onboarding_wizard()
+                except Exception as exc:
+                    self._toast("Не удалось запустить .ncsetup: " + str(exc), error=True)
+
+            def ping_worker():
+                def task():
+                    endpoint = str(self._worker_url() or "").rstrip("/")
+                    if not endpoint.startswith("https://"):
+                        self._toast("Проверка связи: Worker URL должен использовать HTTPS", error=True)
+                        return
+                    started = time.monotonic()
+                    try:
+                        request = urllib.request.Request(endpoint + "/health", headers={"Accept": "application/json"})
+                        with urllib.request.urlopen(request, timeout=8) as response:
+                            status = int(response.getcode())
+                            elapsed_ms = int((time.monotonic() - started) * 1000)
+                            if status == 200:
+                                self._toast("● Worker на связи • " + str(elapsed_ms) + " мс")
+                            else:
+                                self._toast("⚠️ Worker ответил HTTP " + str(status) + " • " + str(elapsed_ms) + " мс", error=True)
+                    except urllib.error.HTTPError as exc:
+                        elapsed_ms = int((time.monotonic() - started) * 1000)
+                        self._toast("⚠️ Ошибка сервера (HTTP " + str(exc.code) + ") • " + str(elapsed_ms) + " мс", error=True)
+                    except Exception as exc:
+                        self._toast("⚠️ Worker недоступен: " + str(exc), error=True)
+                threading.Thread(target=task, daemon=True).start()
+
+            def clear_module_cache():
+                removed = 0
+                try:
+                    for filename in os.listdir(self.modules_dir):
+                        if filename.startswith("nc_") and filename.endswith(".bin"):
+                            os.remove(os.path.join(self.modules_dir, filename))
+                            removed += 1
+                    self._toast("Кэш обновлений очищен (" + str(removed) + ")")
+                except Exception as exc:
+                    self._toast("Не удалось очистить кэш: " + str(exc), error=True)
+
+            add_action("🎓 Пройти обучение заново", restart_setup)
+            add_action("🔄 Проверить связь с сервером", ping_worker)
+            add_action("🧹 Очистить кэш обновлений", clear_module_cache)
+            add_action("✕ Закрыть", lambda: None)
+            dialog.show()
+            try:
+                window = dialog.getWindow()
+                if window is not None:
+                    window.setBackgroundDrawableResource(17170445)
+            except Exception:
+                pass
+            self._core_settings_dialog = dialog
+        except Exception as exc:
+            self._toast("Не удалось открыть настройки ядра: " + str(exc), error=True)
 
     def _force_rebuild_settings(self):
         pass
