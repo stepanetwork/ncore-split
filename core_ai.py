@@ -14,6 +14,40 @@ def _i32(c):
     return c - 0x100000000 if c >= 0x80000000 else c
 
 class CoreAI:
+    def _ai_runnable(self, callback):
+        Runnable = jclass("java.lang.Runnable")
+        class CallbackRunnable(dynamic_proxy(Runnable)):
+            def run(self_cb):
+                callback()
+        return CallbackRunnable()
+
+    def _ai_run_ui(self, activity, callback):
+        """Post work to Android's main thread; never run UI work as a fallback."""
+        dispatcher = getattr(self, "_run_ui", None)
+        if activity is None and callable(dispatcher):
+            try:
+                dispatcher(callback)
+                return True
+            except Exception:
+                pass
+        if activity is None:
+            try:
+                activity = getattr(self, "_ai_lifecycle_activity", None) or self._get_active_activity()[0]
+            except Exception:
+                activity = None
+        if activity is not None:
+            try:
+                activity.runOnUiThread(self._ai_runnable(callback))
+                return True
+            except Exception:
+                if callable(dispatcher):
+                    try:
+                        dispatcher(callback)
+                        return True
+                    except Exception:
+                        pass
+        return False
+
     def _ai_name(self):
         return str(self.get_setting("nc_ai_name", "Володя") or "Володя").strip()[:48] or "Володя"
 
@@ -64,10 +98,13 @@ class CoreAI:
         style = str(self.get_setting("nc_ai_style", "Краткий") or "Краткий")
         return styles.get(style, styles["Краткий"])
 
-    def _ai_post(self, prompt, image_base64="", history=None, callback=None, assistant_name=None, system_prompt=None):
+    def _ai_post(self, prompt, image_base64="", history=None, callback=None, assistant_name=None, system_prompt=None, activity=None):
         endpoint = str(self._worker_url() or "").rstrip("/")
+        def deliver(data, error):
+            if callback:
+                self._ai_run_ui(activity, lambda: callback(data, error))
         if not endpoint.startswith("https://"):
-            if callback: callback(None, "WORKER_URL должен использовать HTTPS")
+            deliver(None, "WORKER_URL должен использовать HTTPS")
             return
         payload = {"user_id": str(self._get_my_id()), "prompt": str(prompt or "")[:16000], "image_base64": str(image_base64 or ""), "assistant_name": assistant_name or self._ai_name(), "system_prompt": system_prompt or self._ai_system_prompt(), "history": (history if history is not None else self._ai_history())[-8:]}
         def request_worker():
@@ -78,7 +115,7 @@ class CoreAI:
                     data = json.loads(response.read().decode("utf-8") or "{}")
                 if not data.get("ok"):
                     raise RuntimeError(str(data.get("error", "AI request failed")))
-                if callback: callback(data, None)
+                deliver(data, None)
             except urllib.error.HTTPError as exc:
                 try:
                     body = exc.read().decode("utf-8", errors="replace")
@@ -93,9 +130,9 @@ class CoreAI:
                 if isinstance(err, dict):
                     err = err.get("message", "")
                 diagnostic = body.strip() or str(err) or "HTTP request failed"
-                if callback: callback(None, f"⚠️ HTTP {exc.code}: {diagnostic[:1200]}")
+                deliver(None, f"⚠️ HTTP {exc.code}: {diagnostic[:1200]}")
             except Exception as exc:
-                if callback: callback(None, "⚠️ Ошибка сети: " + str(exc))
+                deliver(None, "⚠️ Ошибка сети: " + str(exc))
         threading.Thread(target=request_worker, daemon=True).start()
 
     def _ai_copy(self, text):
@@ -111,36 +148,39 @@ class CoreAI:
     def _ai_share_to_chat(self, text, activity=None):
         value = str(text or "")
         try:
-            activity = activity or self._get_active_activity()[0]
-            fragment = client_utils.get_last_fragment() if hasattr(client_utils, "get_last_fragment") else None
-            enter = getattr(fragment, "chatActivityEnterView", None) if fragment is not None else None
-            if enter is None and fragment is not None and hasattr(fragment, "getChatActivityEnterView"):
-                enter = fragment.getChatActivityEnterView()
-            field = getattr(enter, "messageEditText", None) if enter is not None else None
-            if field is None and enter is not None and hasattr(enter, "getEditField"):
-                field = enter.getEditField()
-            if field is not None and hasattr(field, "setText"):
-                def insert_text():
+            activity = activity or getattr(self, "_ai_lifecycle_activity", None) or self._get_active_activity()[0]
+        except Exception:
+            activity = None
+
+        def share_on_ui():
+            try:
+                fragment = client_utils.get_last_fragment() if hasattr(client_utils, "get_last_fragment") else None
+                enter = getattr(fragment, "chatActivityEnterView", None) if fragment is not None else None
+                if enter is None and fragment is not None and hasattr(fragment, "getChatActivityEnterView"):
+                    enter = fragment.getChatActivityEnterView()
+                field = getattr(enter, "messageEditText", None) if enter is not None else None
+                if field is None and enter is not None and hasattr(enter, "getEditField"):
+                    field = enter.getEditField()
+                if field is not None and hasattr(field, "setText"):
                     field.setText(value)
                     try: field.setSelection(field.getText().length())
                     except Exception: pass
                     try: field.requestFocus()
                     except Exception: pass
-                if activity is not None: activity.runOnUiThread(insert_text)
-                else: insert_text()
-                self._toast("Ответ подставлен в поле ввода")
-                return True
-        except Exception:
-            pass
-        try:
-            if hasattr(client_utils, "send_message"):
-                client_utils.send_message({"message": value})
-                return True
-        except Exception:
-            pass
-        self._ai_copy(value)
-        self._toast("Ответ скопирован — вставьте его в чат")
-        return False
+                    self._toast("Ответ подставлен в поле ввода")
+                    return
+                if hasattr(client_utils, "send_message"):
+                    client_utils.send_message({"message": value})
+                    return
+                self._ai_copy(value)
+                self._toast("Ответ скопирован — вставьте его в чат")
+            except Exception:
+                try:
+                    self._ai_copy(value)
+                    self._toast("Ответ скопирован — вставьте его в чат")
+                except Exception:
+                    pass
+        return self._ai_run_ui(activity, share_on_ui)
 
     def _ai_install_edge_gesture(self, activity):
         """Install a Window.Callback wrapper so Telegram chat lists cannot consume the edge swipe first."""
@@ -456,7 +496,7 @@ class CoreAI:
             except Exception:
                 nav_h = dp(24)
 
-            # Bottom-only diffuse glow, behind the capsule and without animated loops.
+            # Bottom-only diffuse glow, behind the capsule.
             overlay = FrameLayout(activity)
             overlay.setBackgroundColor(Color.TRANSPARENT)
             overlay.setClickable(True)
@@ -475,6 +515,8 @@ class CoreAI:
                 _i32(0x7A2563EB), _i32(0x669D4EDD), _i32(0x5500D2B8), _i32(0x00000000)
             ]))
             glow.setBackground(glow_bg)
+            glow.setAlpha(0.0)
+            glow.setTranslationY(float(dp(12)))
             overlay.addView(glow, FrameLayout.LayoutParams(-1, dp(230), Gravity.BOTTOM))
 
             def shape(color, radius, stroke_color=0, stroke_width=0):
@@ -552,6 +594,10 @@ class CoreAI:
             capsule.setElevation(float(dp(12)))
             capsule.setMinimumHeight(dp(54))
             capsule.setClipToOutline(True)
+            capsule.setAlpha(0.0)
+            capsule.setTranslationY(float(dp(90)))
+            capsule.setScaleX(0.94)
+            capsule.setScaleY(0.94)
             overlay.addView(capsule, FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM | Gravity.LEFT | Gravity.RIGHT))
             capsule_lp = capsule.getLayoutParams()
             capsule_lp.leftMargin = dp(14)
@@ -615,7 +661,10 @@ class CoreAI:
             response_card = LinearLayout(activity)
             response_card.setOrientation(LinearLayout.VERTICAL)
             response_card.setPadding(dp(12), dp(9), dp(12), dp(9))
-            response_card.setBackground(shape(0xF214171F, 20, 0x38FFFFFF, 1))
+            response_bg = shape(0xF214171F, 20, 0x38FFFFFF, 1)
+            response_card.setBackground(response_bg)
+            response_card.setAlpha(0.0)
+            response_card.setTranslationY(float(dp(28)))
             response_card.setElevation(float(dp(10)))
             response_card.setVisibility(View.GONE)
             card_lp = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.LEFT | Gravity.RIGHT)
@@ -652,6 +701,47 @@ class CoreAI:
             action_row.setVisibility(View.GONE)
             response_card.addView(action_row, LinearLayout.LayoutParams(-1, -2))
 
+            def stop_typing_pulse():
+                animator = getattr(self, "_ai_typing_animator", None)
+                if animator is not None:
+                    try: animator.cancel()
+                    except Exception: pass
+                self._ai_typing_animator = None
+                try: answer_bubble.setAlpha(1.0)
+                except Exception: pass
+
+            def start_typing_pulse():
+                stop_typing_pulse()
+                try:
+                    ValueAnimator = jclass("android.animation.ValueAnimator")
+                    Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
+                    pulse = ValueAnimator.ofFloat(0.45, 1.0)
+                    pulse.setDuration(650)
+                    pulse.setRepeatCount(-1)
+                    pulse.setRepeatMode(ValueAnimator.REVERSE)
+                    class TypingPulse(dynamic_proxy(Update)):
+                        def onAnimationUpdate(self_cb, animator):
+                            try:
+                                value = float(animator.getAnimatedValue())
+                                answer_bubble.setAlpha(value)
+                                low, high = 0x38, 0xAA
+                                stroke_alpha = int(low + (high - low) * ((value - 0.45) / 0.55))
+                                response_bg.setStroke(dp(1), _i32((stroke_alpha << 24) | 0x62FFF1))
+                            except Exception: pass
+                    pulse.addUpdateListener(TypingPulse())
+                    self._ai_typing_animator = pulse
+                    pulse.start()
+                    self._ai_glow_animators.append(pulse)
+                except Exception:
+                    pass
+
+            def reveal_answer(view):
+                try:
+                    view.setAlpha(0.0)
+                    view.animate().alpha(1.0).setDuration(220).withLayer().start()
+                except Exception:
+                    view.setAlpha(1.0)
+
             def show_actions(answer):
                 action_row.removeAllViews()
                 for label, action in (("Копировать", lambda value=str(answer): self._ai_copy(value)),
@@ -661,14 +751,28 @@ class CoreAI:
                     button.setTextColor(_i32(0xFFB8E8FF))
                     button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12)
                     button.setPadding(dp(10), dp(8), dp(14), dp(3))
+                    button.setAlpha(0.0)
+                    button.setTranslationY(float(dp(7)))
                     button.setOnClickListener(self._ai_click_listener(action))
                     action_row.addView(button)
+                    button.animate().alpha(1.0).translationY(0.0).setDuration(200).withLayer().start()
+                action_row.setAlpha(0.0)
                 action_row.setVisibility(View.VISIBLE)
+                action_row.animate().alpha(1.0).setDuration(200).withLayer().start()
 
             menu_open = {"value": False}
             def toggle_menu():
                 menu_open["value"] = not menu_open["value"]
-                mini_menu.setVisibility(View.VISIBLE if menu_open["value"] else View.GONE)
+                if menu_open["value"]:
+                    mini_menu.setAlpha(0.0)
+                    mini_menu.setScaleX(0.7)
+                    mini_menu.setScaleY(0.7)
+                    mini_menu.setVisibility(View.VISIBLE)
+                    Overshoot = jclass("android.view.animation.OvershootInterpolator")
+                    mini_menu.animate().alpha(1.0).scaleX(1.0).scaleY(1.0).setInterpolator(Overshoot(1.0)).setDuration(200).withLayer().start()
+                else:
+                    def hide_menu(): mini_menu.setVisibility(View.GONE)
+                    mini_menu.animate().alpha(0.0).scaleX(0.7).scaleY(0.7).setDuration(130).withEndAction(self._ai_runnable(hide_menu)).start()
 
             history = self._ai_history()
             def expand_sheet():
@@ -676,6 +780,7 @@ class CoreAI:
                 mini_menu.setVisibility(View.GONE)
                 menu_open["value"] = False
                 response_card.requestLayout()
+                response_card.animate().translationY(0.0).alpha(1.0).setInterpolator(jclass("android.view.animation.DecelerateInterpolator")()).setDuration(240).withLayer().start()
 
             def update_send_state(*args):
                 enabled = bool(str(field.getText().toString()).strip())
@@ -707,33 +812,37 @@ class CoreAI:
                 field.setText("")
                 question_pill.setText(prompt)
                 answer_bubble.setText("Володя печатает...")
+                answer_bubble.setAlpha(1.0)
                 action_row.setVisibility(View.GONE)
+                start_typing_pulse()
                 history.append({"role": "user", "content": prompt})
                 self._ai_save_history(history)
                 send.setEnabled(False)
                 def finished(data, error):
                     def update():
                         try:
+                            stop_typing_pulse()
                             send.setEnabled(True)
                             if error:
                                 answer_bubble.setText(str(error))
+                                reveal_answer(answer_bubble)
                                 return
                             answer = str((data or {}).get("reply", ""))
                             answer_bubble.setText(answer)
+                            reveal_answer(answer_bubble)
                             history.append({"role": "assistant", "content": answer})
                             self._ai_save_history(history)
                             show_actions(answer)
                         except Exception as exc:
                             try:
+                                stop_typing_pulse()
                                 answer_bubble.setText("⚠️ " + str(exc))
+                                reveal_answer(answer_bubble)
                             except Exception:
                                 pass
-                    try:
-                        activity.runOnUiThread(update)
-                    except Exception:
-                        update()
+                    self._ai_run_ui(activity, update)
                 try:
-                    self._ai_post(prompt, history=history[:-1], callback=finished)
+                    self._ai_post(prompt, history=history[:-1], callback=finished, activity=activity)
                 except Exception as exc:
                     finished(None, "⚠️ " + str(exc))
 
@@ -762,11 +871,34 @@ class CoreAI:
             decor.addView(overlay, FrameLayout.LayoutParams(-1, -1))
             self._ai_overlay = overlay
             self._ai_sheet = capsule
+            self._ai_response_card = response_card
             self._ai_input_field = field
             self._ai_history_runtime = history
             self._ai_glow_view = glow
             self._ai_glow_animators = []
             self._ai_open_dialog = True
+            Overshoot = jclass("android.view.animation.OvershootInterpolator")
+            capsule.animate().translationY(0.0).scaleX(1.0).scaleY(1.0).alpha(1.0).setInterpolator(Overshoot(0.85)).setDuration(280).withLayer().start()
+            glow.animate().alpha(0.65).translationY(0.0).setDuration(280).withLayer().start()
+            try:
+                ValueAnimator = jclass("android.animation.ValueAnimator")
+                Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
+                breathe = ValueAnimator.ofFloat(0.0, 1.0)
+                breathe.setDuration(2600)
+                breathe.setRepeatCount(-1)
+                breathe.setRepeatMode(ValueAnimator.REVERSE)
+                class GlowBreathe(dynamic_proxy(Update)):
+                    def onAnimationUpdate(self_cb, animator):
+                        try:
+                            value = float(animator.getAnimatedValue())
+                            glow.setAlpha(0.65 + 0.35 * value)
+                            glow.setTranslationY(float(dp(12)) * (1.0 - value))
+                        except Exception: pass
+                breathe.addUpdateListener(GlowBreathe())
+                breathe.start()
+                self._ai_glow_animators.append(breathe)
+            except Exception:
+                pass
             self._ai_install_edge_gesture(activity)
             overlay.requestFocus()
             if initial_prompt:
@@ -780,44 +912,90 @@ class CoreAI:
             self._toast("ИИ: не удалось открыть окно: " + str(exc), error=True)
 
     def _ai_close_sheet(self, activity=None, overlay=None):
-        overlay = overlay or getattr(self,"_ai_overlay",None)
-        if overlay is not None:
-            try: overlay.getParent().removeView(overlay)
-            except Exception: pass
-        observer = getattr(self, "_ai_keyboard_observer", None)
-        listener = getattr(self, "_ai_keyboard_listener", None)
-        if observer is not None and listener is not None:
-            try:
-                observer.removeOnGlobalLayoutListener(listener)
-            except Exception:
-                try: observer.removeGlobalOnLayoutListener(listener)
-                except Exception: pass
-        self._ai_keyboard_observer = None
-        self._ai_keyboard_listener = None
-        glow = getattr(self, "_ai_glow_view", None)
-        if glow is not None:
-            try: glow.getParent().removeView(glow)
-            except Exception: pass
-        self._ai_glow_view = None
-        self._ai_overlay=None; self._ai_sheet=None
-        neon = getattr(self, "_ai_neon_frame", None)
-        if neon is not None:
-            try: neon.getParent().removeView(neon)
-            except Exception: pass
-        self._ai_neon_frame = None
+        overlay = overlay or getattr(self, "_ai_overlay", None)
+        if overlay is None or getattr(self, "_ai_closing_overlay", None) == overlay:
+            return
+        try:
+            if overlay.getParent() is None:
+                return
+        except Exception:
+            return
+        self._ai_closing_overlay = overlay
+        # Stop repeating glow/typing animators before starting the exit animation.
         for animator in getattr(self, "_ai_glow_animators", []):
             try: animator.cancel()
             except Exception: pass
         self._ai_glow_animators = []
-        self._ai_remove_edge_drop()
-        self._ai_stop_speech()
+        self._ai_typing_animator = None
+        capsule = getattr(self, "_ai_sheet", None)
+        card = getattr(self, "_ai_response_card", None)
+        def cancel_view_animations(view):
+            if view is None:
+                return
+            try: view.animate().cancel()
+            except Exception: pass
+            try:
+                child_count = int(view.getChildCount())
+            except Exception:
+                child_count = 0
+            for index in range(child_count):
+                try: cancel_view_animations(view.getChildAt(index))
+                except Exception: pass
+        cancel_view_animations(overlay)
+        def finish_close():
+            try:
+                parent = overlay.getParent()
+                if parent is not None:
+                    parent.removeView(overlay)
+            except Exception: pass
+            observer = getattr(self, "_ai_keyboard_observer", None)
+            listener = getattr(self, "_ai_keyboard_listener", None)
+            if observer is not None and listener is not None:
+                try: observer.removeOnGlobalLayoutListener(listener)
+                except Exception:
+                    try: observer.removeGlobalOnLayoutListener(listener)
+                    except Exception: pass
+            self._ai_keyboard_observer = None
+            self._ai_keyboard_listener = None
+            glow = getattr(self, "_ai_glow_view", None)
+            if glow is not None:
+                try:
+                    parent = glow.getParent()
+                    if parent is not None: parent.removeView(glow)
+                except Exception: pass
+            self._ai_glow_view = None
+            self._ai_overlay = None
+            self._ai_sheet = None
+            self._ai_response_card = None
+            self._ai_closing_overlay = None
+            neon = getattr(self, "_ai_neon_frame", None)
+            if neon is not None:
+                try:
+                    parent = neon.getParent()
+                    if parent is not None: parent.removeView(neon)
+                except Exception: pass
+            self._ai_neon_frame = None
+            self._ai_remove_edge_drop()
+            self._ai_stop_speech()
+            try:
+                if bool(getattr(self, "_ai_app_foreground", False)) and bool(self.get_setting("nc_ai_always_listen", False)):
+                    self._ai_start_speech(activity or getattr(self, "_ai_lifecycle_activity", None) or self._get_active_activity()[0], None, always_listen=True)
+                elif bool(self.hub_menu_open) and bool(self.get_setting("nc_ai_voice_wake", True)):
+                    self._ai_start_menu_wake()
+            except Exception: pass
+        end_action = self._ai_runnable(finish_close)
         try:
-            if bool(getattr(self, "_ai_app_foreground", False)) and bool(self.get_setting("nc_ai_always_listen", False)):
-                self._ai_start_speech(activity or getattr(self, "_ai_lifecycle_activity", None) or self._get_active_activity()[0], None, always_listen=True)
-            elif bool(self.hub_menu_open) and bool(self.get_setting("nc_ai_voice_wake", True)):
-                self._ai_start_menu_wake()
+            Decelerate = jclass("android.view.animation.DecelerateInterpolator")
+            if capsule is not None:
+                exit_anim = capsule.animate().translationY(float(90.0 * float(activity.getResources().getDisplayMetrics().density if activity is not None else 1.0))).alpha(0.0).setInterpolator(Decelerate()).setDuration(180).withLayer()
+                if card is not None:
+                    card.animate().translationY(float(90.0 * float(activity.getResources().getDisplayMetrics().density if activity is not None else 1.0))).alpha(0.0).setInterpolator(Decelerate()).setDuration(180).withLayer().start()
+                exit_anim.withEndAction(end_action).start()
+            else:
+                overlay.animate().translationY(float(90.0 * float(activity.getResources().getDisplayMetrics().density if activity is not None else 1.0))).alpha(0.0).setInterpolator(Decelerate()).setDuration(180).withLayer().withEndAction(end_action).start()
         except Exception:
-            pass
+            # If animation APIs fail, still schedule removal on the UI queue, never inline.
+            self._ai_run_ui(activity, finish_close)
 
     def _ai_settings(self, activity):
         try:
@@ -1037,9 +1215,8 @@ class CoreAI:
                         for label,fn in (("📋 Копировать",lambda:self._ai_copy(answer)),("📤 В чат",lambda:self._ai_share_to_chat(answer, activity))):
                             button=TextView(activity); button.setText(label); button.setTextColor(_i32(0xFF8DF8ED)); button.setPadding(int(8*density),int(8*density),int(8*density),int(4*density)); button.setOnClickListener(self._ai_click_listener(fn)); row.addView(button)
                         sheet.addView(row)
-                    try: activity.runOnUiThread(update)
-                    except Exception:update()
-                self._ai_post(prompt,image,callback=done)
+                    self._ai_run_ui(activity, update)
+                self._ai_post(prompt,image,callback=done,activity=activity)
             for label in ("Перевести","Объясни суть","Оцени подарок","Реши"):
                 chip=TextView(activity); chip.setText(label); chip.setTextColor(_i32(0xFF8DF8ED)); chip.setTextSize(10); chip.setPadding(int(6*density),int(6*density),int(6*density),int(6*density)); chip.setOnClickListener(self._ai_click_listener(lambda prompt=label:send_question(prompt))); chips.addView(chip)
             sheet.addView(chips); fieldrow=LinearLayout(activity); fieldrow.setOrientation(LinearLayout.HORIZONTAL); fieldrow.addView(field,LinearLayout.LayoutParams(0,int(48*density),1.0)); send=TextView(activity); send.setText("➤"); send.setTextSize(21); send.setTextColor(_i32(0xFF00D2B8)); send.setGravity(Gravity.CENTER); fieldrow.addView(send,LinearLayout.LayoutParams(int(44*density),int(48*density))); send.setOnClickListener(self._ai_click_listener(lambda:send_question(str(field.getText()).strip()))); sheet.addView(fieldrow)
