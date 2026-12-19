@@ -1445,6 +1445,27 @@ class CoreUI:
             always_listen_button.setOnClickListener(AlwaysListenToggle())
             self._attach_spring_touch(always_listen_button)
 
+            profanity_button = TextView(activity)
+            def _refresh_profanity_button():
+                enabled = bool(self.get_setting("nc_ai_profanity", False))
+                profanity_button.setText("🤬 Матерный режим: " + ("ВКЛ" if enabled else "ВЫКЛ"))
+                profanity_button.setTextColor(_safe_color("#D9FFF8" if enabled else "#C5C6D0"))
+                glass = self._make_liquid_glass_bg(dp, 12, enabled, 10)
+                profanity_button.setBackground(glass if glass is not None else _dash_shape("#17352F" if enabled else "#171F29", "#00A896" if enabled else "#386B7D", 11))
+            profanity_button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.0)
+            profanity_button.setGravity(Gravity.CENTER)
+            profanity_button.setPadding(dp(8), dp(5), dp(8), dp(5))
+            profanity_lp = LinearLayout.LayoutParams(-1, dp(34))
+            profanity_lp.topMargin = dp(4)
+            promo.addView(profanity_button, profanity_lp)
+            _refresh_profanity_button()
+            class ProfanityToggle(dynamic_proxy(OnClickListener)):
+                def onClick(self_cb, view):
+                    self.set_setting("nc_ai_profanity", not bool(self.get_setting("nc_ai_profanity", False)))
+                    _refresh_profanity_button()
+            profanity_button.setOnClickListener(ProfanityToggle())
+            self._attach_spring_touch(profanity_button)
+
             # 7. Workspace, confirmed cache cleanup and close.
             management = _dash_card("УПРАВЛЕНИЕ")
             _dash_action(management, "▦  Открыть Workspace", lambda: self._open_module_workspace(), True)
@@ -1470,7 +1491,7 @@ class CoreUI:
             _dash_action(management, "⌫  Очистить кэш", _confirm_clear_cache)
             _dash_action(management, "Закрыть меню", _close_menu)
             _dash_row(profile, behavior, int(176 * layout_scale))
-            _dash_row(promo, management, int(162 * layout_scale))
+            _dash_row(promo, management, int(184 * layout_scale))
 
             bottom_spacer = View(activity)
             bottom_spacer.setClickable(True)

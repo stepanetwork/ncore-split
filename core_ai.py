@@ -84,10 +84,28 @@ class CoreAI:
         tier = str(self.get_setting("nc_license_tier", "") or "").upper()
         trial = self._expiry_seconds(self.get_setting("nc_trial_expires_at", 0)) > int(time.time())
         if tier == "ULTRA":
-            return "ULTRA", 400
+            return "ULTRA", 120
         if tier == "PRO" or trial or self._is_pro_activated():
-            return "PRO", 50
-        return "LITE", 0
+            return "PRO", 60
+        return "LITE", 30
+
+    def _ai_model_catalog(self):
+        return (("deepseek-v4.1-flash-1017-ultrafast", "⚡ DeepSeek", "LITE"),
+                ("gemini-4-hydrogen", "💎 Hydrogen", "PRO"),
+                ("claude-sonnet-5-5", "👑 Sonnet 5.5", "ULTRA"))
+
+    def _ai_model_allowed(self, model):
+        tier, _limit = self._ai_tier_quota()
+        minimum = {"LITE": 0, "PRO": 1, "ULTRA": 2, "OWNER": 0}
+        rank = {"LITE": 0, "PRO": 1, "ULTRA": 2}
+        found = next((need for mid, _label, need in self._ai_model_catalog() if mid == str(model)), None)
+        return found is not None and (tier == "OWNER" or rank.get(tier, -1) >= minimum.get(found, 99))
+
+    def _ai_selected_model(self):
+        tier, _limit = self._ai_tier_quota()
+        defaults = {"OWNER": "deepseek-v4.1-flash-1017-ultrafast", "LITE": "deepseek-v4.1-flash-1017-ultrafast", "PRO": "gemini-4-hydrogen", "ULTRA": "claude-sonnet-5-5"}
+        selected = str(self.get_setting("nc_ai_model", defaults.get(tier, defaults["LITE"])) or defaults.get(tier, defaults["LITE"]))
+        return selected if self._ai_model_allowed(selected) else defaults.get(tier, defaults["LITE"])
 
     def _ai_used_today(self):
         try:
@@ -450,7 +468,7 @@ class CoreAI:
         return converted
 
     def _ai_chat_history(self, dialog_id, count=25, activity=None, target=None):
-        count = max(5, min(100, int(count)))
+        count = max(1, min(100, int(count)))
         target = target or self._ai_resolve_target_chat("", activity)
         controller = target.get("controller") if target else None
         messages = []
@@ -609,6 +627,16 @@ class CoreAI:
                 if not source:
                     return {"local":"Пришли текст для переписывания или выбери чат, сообщения которого нужно переформулировать.","status":"✍️ Нужен исходный текст","chips":[],"recent_chips":self._ai_recent_chips(controller,dialogs,5)}
             return {"prompt":"Перепиши текст ясно, естественно и красиво, сохрани смысл. Верни только готовый вариант:\n"+source,"system":"Ты — редактор русского текста. Не добавляй утверждений, которых нет в исходнике.","status":"✍️ Переписываю текст...","chips":[]}
+        active_did, active_fragment = self._ai_active_chat(activity)
+        message_context_marker = re.search(r"(в последних|последние\s+\d+|в этом чате|в этом тгк|в этом канале|\bтут\b|\bздесь\b|сообщениях)", low, re.I)
+        if active_did and active_fragment is not None and message_context_marker:
+            count_match = re.search(r"последн(?:их|ие|ее)\s+(\d{1,3})", low, re.I)
+            context_count = max(1, min(100, int(count_match.group(1)))) if count_match else 30
+            context_rows = self._ai_chat_history(active_did, context_count, activity,
+                {"dialog_id": active_did, "fragment": active_fragment, "controller": controller})
+            if context_rows:
+                context_text = "\n".join("[%s] %s: %s" % (row.get("date", 0), row.get("sender", "?"), row.get("text", "")) for row in context_rows)
+                return {"prompt": "Вопрос пользователя: %s\n\nПоследние %s реальных сообщений активного чата (сначала старые):\n%s" % (raw, len(context_rows), context_text), "system": "Ты — Володя AI. Отвечай на вопрос по переданным реальным сообщениям активного чата. Если данных недостаточно, скажи об этом; ничего не выдумывай.", "status": "📜 Анализирую сообщения активного чата...", "chips": []}
         intent = ""
         if re.search(r"(удали мо[её] последнее сообщение|удали мо[её] последнее|удали последнее мо[её])", low): intent="delete"
         elif re.search(r"(исправь мо[её] последнее|отредактируй мо[её] последнее|измени мо[её] последнее)", low): intent="edit"
@@ -766,7 +794,12 @@ class CoreAI:
         if not endpoint.startswith("https://"):
             deliver(None, "WORKER_URL должен использовать HTTPS")
             return
-        payload = {"user_id": str(self._get_my_id()), "prompt": str(prompt or "")[:16000], "image_base64": str(image_base64 or ""), "assistant_name": assistant_name or self._ai_name(), "system_prompt": system_prompt or self._ai_system_prompt(), "history": (history if history is not None else self._ai_history())[-8:]}
+        effective_system_prompt = str(system_prompt if system_prompt is not None else self._ai_system_prompt())
+        if bool(self.get_setting("nc_ai_profanity", False)):
+            profanity_instruction = "При включённом матерном режиме общайся максимально живым неформальным разговорным языком; уместно используй русский мат без цензуры и официоза, не оскорбляя собеседника без повода."
+            if profanity_instruction not in effective_system_prompt:
+                effective_system_prompt = (effective_system_prompt.rstrip() + " " + profanity_instruction).strip()
+        payload = {"user_id": str(self._get_my_id()), "prompt": str(prompt or "")[:16000], "image_base64": str(image_base64 or ""), "model": self._ai_selected_model(), "assistant_name": assistant_name or self._ai_name(), "system_prompt": effective_system_prompt, "history": (history if history is not None else self._ai_history())[-8:]}
         def request_worker():
             try:
                 raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1405,6 +1438,26 @@ class CoreAI:
                 row.setOnClickListener(self._ai_click_listener(action))
                 spring_button(row)
                 mini_menu.addView(row, LinearLayout.LayoutParams(-1, dp(40)))
+            profanity_menu_row = LinearLayout(activity)
+            profanity_menu_row.setOrientation(LinearLayout.HORIZONTAL)
+            profanity_menu_row.setGravity(Gravity.CENTER_VERTICAL)
+            profanity_menu_row.setPadding(dp(8), 0, dp(8), 0)
+            profanity_menu_text = TextView(activity)
+            profanity_menu_text.setTextColor(_i32(0xFFE6E8EE))
+            profanity_menu_text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13)
+            profanity_menu_text.setSingleLine(True)
+            profanity_menu_row.addView(profanity_menu_text, LinearLayout.LayoutParams(-1, -1))
+            def refresh_profanity_menu():
+                enabled = bool(self.get_setting("nc_ai_profanity", False))
+                profanity_menu_text.setText("🤬 Матерный режим: " + ("ВКЛ" if enabled else "ВЫКЛ"))
+                profanity_menu_row.setBackground(shape(0x5530A98E if enabled else 0x331F2A38, 12, 0xAA35E8D2 if enabled else 0x5538FFFFFF, 1))
+            refresh_profanity_menu()
+            def toggle_profanity_menu():
+                self.set_setting("nc_ai_profanity", not bool(self.get_setting("nc_ai_profanity", False)))
+                refresh_profanity_menu()
+            profanity_menu_row.setOnClickListener(self._ai_click_listener(toggle_profanity_menu))
+            spring_button(profanity_menu_row)
+            mini_menu.addView(profanity_menu_row, LinearLayout.LayoutParams(-1, dp(40)))
             mini_menu.setVisibility(View.GONE)
             menu_lp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT)
             menu_lp.leftMargin = dp(14)
@@ -1452,7 +1505,48 @@ class CoreAI:
             status_label.setTextColor(_i32(0xFF87EBDD))
             status_label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11)
             status_label.setPadding(dp(3), 0, dp(3), dp(4))
+            tier_now, quota_limit_now = self._ai_tier_quota()
+            cached_quota = self._ai_used_today()
+            status_label.setText("• Володя AI • OWNER · ∞" if tier_now == "OWNER" else "• Володя AI • %s · 5ч %s/%s" % (tier_now, cached_quota, quota_limit_now))
             response_card.addView(status_label, LinearLayout.LayoutParams(-1, -2))
+
+            # Compact model selector in the response-card header.
+            model_scroll = jclass("android.widget.HorizontalScrollView")(activity)
+            model_scroll.setHorizontalScrollBarEnabled(False)
+            model_scroll.setOverScrollMode(View.OVER_SCROLL_NEVER)
+            model_row = LinearLayout(activity)
+            model_row.setOrientation(LinearLayout.HORIZONTAL)
+            model_chips = []
+            def refresh_model_chips():
+                selected_model = self._ai_selected_model()
+                for model_id, label, chip in model_chips:
+                    allowed = self._ai_model_allowed(model_id)
+                    chip.setText(("" if allowed else "🔒 ") + label)
+                    chip.setTextColor(_i32(0xFFF4F5F8 if selected_model == model_id else (0xFF8DF8ED if allowed else 0xFF858895)))
+                    chip.setBackground(shape(0xFF123D42 if selected_model == model_id else (0x332F8F89 if allowed else 0xFF171A21), 11, 0xAA35E8D2 if selected_model == model_id else 0x5535E8D2, 1))
+            for model_id, label, _required_tier in self._ai_model_catalog():
+                chip = TextView(activity)
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5)
+                chip.setGravity(Gravity.CENTER)
+                chip.setSingleLine(True)
+                chip.setPadding(dp(9), dp(5), dp(9), dp(5))
+                chip_lp = LinearLayout.LayoutParams(-2, dp(30))
+                chip_lp.rightMargin = dp(6)
+                model_row.addView(chip, chip_lp)
+                model_chips.append((model_id, label, chip))
+                def select_model(model=model_id):
+                    if not self._ai_model_allowed(model):
+                        self._toast("🔒 Эта модель доступна на более высоком тарифе")
+                        return
+                    self.set_setting("nc_ai_model", model)
+                    refresh_model_chips()
+                    self._toast("Модель: " + next((name for mid, name, _ in self._ai_model_catalog() if mid == model), model))
+                chip.setOnClickListener(self._ai_click_listener(select_model))
+            model_scroll.addView(model_row)
+            model_row_lp = LinearLayout.LayoutParams(-1, dp(34))
+            model_row_lp.bottomMargin = dp(4)
+            response_card.addView(model_scroll, model_row_lp)
+            refresh_model_chips()
             bevel = View(activity)
             bevel_bg = GradientDrawable()
             bevel_bg.setShape(GradientDrawable.RECTANGLE)
@@ -1468,6 +1562,13 @@ class CoreAI:
             question_pill.setBackground(shape(0xFF28303D, 15))
             question_pill.setMaxWidth(int(screen_w * 0.72))
             question_row.addView(question_pill, LinearLayout.LayoutParams(-2, -2, 1.0))
+            fullscreen_button = TextView(activity)
+            fullscreen_button.setText("⤢")
+            fullscreen_button.setTextColor(_i32(0xFF8DF8ED))
+            fullscreen_button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17)
+            fullscreen_button.setGravity(Gravity.CENTER)
+            fullscreen_button.setContentDescription("Развернуть в полноэкранный чат")
+            question_row.addView(fullscreen_button, LinearLayout.LayoutParams(dp(34), dp(34)))
             close = ImageView(activity)
             close.setImageDrawable(vector_icon("close", 18))
             close.setScaleType(ImageView.ScaleType.CENTER_INSIDE)
@@ -1491,9 +1592,29 @@ class CoreAI:
             action_row.setVisibility(View.GONE)
             response_card.addView(action_row, LinearLayout.LayoutParams(-1, -2))
             result_chip_row = LinearLayout(activity)
-            result_chip_row.setOrientation(LinearLayout.HORIZONTAL)
+            result_chip_row.setOrientation(LinearLayout.VERTICAL)
             result_chip_row.setVisibility(View.GONE)
             response_card.addView(result_chip_row, LinearLayout.LayoutParams(-1, -2))
+
+            full_history_scroll = jclass("android.widget.ScrollView")(activity)
+            full_history_scroll.setFillViewport(True)
+            full_history_scroll.setVerticalScrollBarEnabled(True)
+            full_history_scroll.setVisibility(View.GONE)
+            full_history_text = TextView(activity)
+            full_history_text.setTextColor(_i32(0xFFE8EBF2))
+            full_history_text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14)
+            full_history_text.setPadding(dp(5), dp(8), dp(5), dp(12))
+            full_history_text.setTextIsSelectable(True)
+            full_history_scroll.addView(full_history_text, jclass("android.widget.ScrollView$LayoutParams")(-1, -2))
+            response_card.addView(full_history_scroll, LinearLayout.LayoutParams(-1, 0, 1.0))
+            clear_history_button = TextView(activity)
+            clear_history_button.setText("⌫ Очистить историю диалога")
+            clear_history_button.setTextColor(_i32(0xFFFFB6C1))
+            clear_history_button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12)
+            clear_history_button.setPadding(dp(4), dp(8), dp(4), dp(5))
+            clear_history_button.setVisibility(View.GONE)
+            response_card.addView(clear_history_button, LinearLayout.LayoutParams(-1, -2))
+            fullscreen_state = {"value": False}
 
             def stop_typing_pulse():
                 animator = getattr(self, "_ai_typing_animator", None)
@@ -1616,10 +1737,13 @@ class CoreAI:
                         if not did or did in seen: continue
                         seen.add(did)
                         chip = TextView(activity)
-                        chip.setText("↗ " + label[:18])
+                        chip.setText("↗ " + label)
                         chip.setTextColor(_i32(0xFF8DF8ED))
-                        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10)
-                        chip.setPadding(dp(7), dp(6), dp(7), dp(6))
+                        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12)
+                        chip.setSingleLine(True)
+                        chip.setEllipsize(jclass("android.text.TextUtils$TruncateAt").END)
+                        chip.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT)
+                        chip.setPadding(dp(11), dp(8), dp(11), dp(8))
                         chip.setBackground(shape(0x332F8F89, 12, 0x5535E8D2, 1))
                         def choose(target_id=did, open_only=bool(item.get("open_only", False)), alias_query=str(item.get("alias_query", ""))):
                             if alias_query:
@@ -1631,7 +1755,9 @@ class CoreAI:
                                 send_prompt(None, target_id)
                         chip.setOnClickListener(self._ai_click_listener(choose))
                         spring_button(chip)
-                        result_chip_row.addView(chip, LinearLayout.LayoutParams(-2, -2))
+                        chip_lp = LinearLayout.LayoutParams(-1, -2)
+                        chip_lp.topMargin = dp(4)
+                        result_chip_row.addView(chip, chip_lp)
                     except Exception: pass
                 result_chip_row.setVisibility(View.VISIBLE if seen else View.GONE)
 
@@ -1670,6 +1796,7 @@ class CoreAI:
             def toggle_menu():
                 menu_open["value"] = not menu_open["value"]
                 if menu_open["value"]:
+                    refresh_profanity_menu()
                     mini_menu.setAlpha(0.0)
                     mini_menu.setScaleX(0.7)
                     mini_menu.setScaleY(0.7)
@@ -1681,6 +1808,78 @@ class CoreAI:
                     mini_menu.animate().alpha(0.0).scaleX(0.7).scaleY(0.7).setDuration(130).withEndAction(self._ai_runnable(hide_menu)).start()
 
             history = self._ai_history()
+            def refresh_full_history():
+                try:
+                    rows = []
+                    for item in history[-100:]:
+                        role = "Володя" if item.get("role") == "assistant" else "Вы"
+                        text = str(item.get("content", "") or "").strip()
+                        if text:
+                            rows.append(role + ":\n" + text)
+                    full_history_text.setText("\n\n".join(rows) if rows else "История пока пуста.")
+                    full_history_scroll.post(self._ai_runnable(lambda: full_history_scroll.fullScroll(View.FOCUS_DOWN)))
+                except Exception:
+                    pass
+
+            def set_fullscreen(enabled):
+                enabled = bool(enabled)
+                fullscreen_state["value"] = enabled
+                try:
+                    flp = card_frame.getLayoutParams()
+                    if enabled:
+                        flp.width = -1
+                        flp.height = -1
+                        flp.gravity = Gravity.TOP | Gravity.LEFT | Gravity.RIGHT
+                        flp.topMargin = self._get_status_bar_height(activity, decor, dp) + dp(8)
+                        flp.bottomMargin = nav_h + dp(14) + dp(60) + dp(9)
+                        flp.leftMargin = dp(8)
+                        flp.rightMargin = dp(8)
+                        card_frame.setLayoutParams(flp)
+                        response_card.setLayoutParams(LinearLayout.LayoutParams(-1, -1))
+                        model_scroll.setVisibility(View.GONE)
+                        bevel.setVisibility(View.GONE)
+                        question_pill.setVisibility(View.GONE)
+                        answer_bubble.setVisibility(View.GONE)
+                        action_row.setVisibility(View.GONE)
+                        result_chip_row.setVisibility(View.GONE)
+                        full_history_scroll.setVisibility(View.VISIBLE)
+                        clear_history_button.setVisibility(View.VISIBLE)
+                        fullscreen_button.setText("⤡")
+                        fullscreen_button.setContentDescription("Свернуть мини-карточку")
+                        refresh_full_history()
+                    else:
+                        flp.width = -1
+                        flp.height = -2
+                        flp.gravity = Gravity.BOTTOM | Gravity.LEFT | Gravity.RIGHT
+                        flp.topMargin = 0
+                        flp.bottomMargin = nav_h + dp(14) + dp(60) + dp(9)
+                        flp.leftMargin = dp(14)
+                        flp.rightMargin = dp(14)
+                        card_frame.setLayoutParams(flp)
+                        response_card.setLayoutParams(LinearLayout.LayoutParams(-1, -2))
+                        model_scroll.setVisibility(View.VISIBLE)
+                        bevel.setVisibility(View.VISIBLE)
+                        question_pill.setVisibility(View.VISIBLE)
+                        answer_bubble.setVisibility(View.VISIBLE)
+                        full_history_scroll.setVisibility(View.GONE)
+                        clear_history_button.setVisibility(View.GONE)
+                        fullscreen_button.setText("⤢")
+                        fullscreen_button.setContentDescription("Развернуть в полноэкранный чат")
+                        action_row.setVisibility(View.VISIBLE if action_row.getChildCount() else View.GONE)
+                        result_chip_row.setVisibility(View.VISIBLE if result_chip_row.getChildCount() else View.GONE)
+                    card_frame.setScaleY(0.97)
+                    card_frame.setAlpha(0.88)
+                    card_frame.animate().scaleY(1.0).alpha(1.0).setDuration(220).withLayer().start()
+                except Exception as exc:
+                    self._toast("Не удалось изменить режим карточки: " + str(exc), error=True)
+
+            fullscreen_button.setOnClickListener(self._ai_click_listener(lambda: set_fullscreen(not fullscreen_state["value"])))
+            def clear_conversation_history():
+                history[:] = []
+                self._ai_save_history(history)
+                refresh_full_history()
+                self._toast("История диалога очищена")
+            clear_history_button.setOnClickListener(self._ai_click_listener(clear_conversation_history))
             def expand_sheet():
                 card_frame.setVisibility(View.VISIBLE)
                 response_card.setVisibility(View.VISIBLE)
@@ -1688,6 +1887,7 @@ class CoreAI:
                 mini_menu.setVisibility(View.GONE)
                 menu_open["value"] = False
                 response_card.requestLayout()
+                card_frame.animate().translationY(0.0).alpha(1.0).setInterpolator(jclass("android.view.animation.DecelerateInterpolator")()).setDuration(240).withLayer().start()
                 response_card.animate().translationY(0.0).alpha(1.0).setInterpolator(jclass("android.view.animation.DecelerateInterpolator")()).setDuration(240).withLayer().start()
                 run_sheen(card_sheen)
 
@@ -1760,11 +1960,20 @@ class CoreAI:
                                 status_label.setText(str(meta["status"]))
                             else:
                                 status_label.setText("• Володя AI • Готов")
+                            result_tier = str((data or {}).get("tier", "") or "")
+                            if result_tier == "OWNER":
+                                status_label.setText("• Володя AI • OWNER · ∞")
+                            elif result_tier:
+                                used_now = int((data or {}).get("used", 0) or 0)
+                                limit_now = int((data or {}).get("limit", quota_limit_now) or quota_limit_now)
+                                self.set_setting("nc_ai_quota_used", used_now)
+                                status_label.setText("• Володя AI • %s · 5ч %s/%s" % (result_tier, used_now, limit_now))
                             answer_bubble.setText("")
                             reveal_answer(answer_bubble)
                             if not meta.get("local"):
                                 history.append({"role": "assistant", "content": answer})
                                 self._ai_save_history(history)
+                                refresh_full_history()
                             typewriter_reveal(answer, lambda: show_actions(answer, meta))
                         except Exception as exc:
                             try:
@@ -1810,6 +2019,7 @@ class CoreAI:
             self._ai_overlay = overlay
             self._ai_sheet = capsule
             self._ai_response_card = response_card
+            self._ai_card_frame = card_frame
             self._ai_input_field = field
             self._ai_history_runtime = history
             self._ai_glow_view = glow
@@ -1827,8 +2037,14 @@ class CoreAI:
                     lift = kb_height if kb_height > dp(100) else 0
                     previous = int(getattr(self, "_ai_last_kb_h", 0) or 0)
                     keyboard_active = lift > 0
+                    max_h = max(dp(120), min(int(screen_h * 0.58), screen_h - lift - dp(150)))
+                    try:
+                        answer_bubble.setMaxHeight(max_h)
+                        if keyboard_active:
+                            capsule.setAlpha(1.0)
+                    except Exception: pass
                     if abs(lift - previous) > dp(4):
-                        for target_view in (capsule, aurora, glow, response_card, mini_menu, capsule_sheen, card_sheen):
+                        for target_view in (capsule, aurora, glow, card_frame, mini_menu, capsule_sheen, card_sheen):
                             if target_view is None: continue
                             value = float(-lift)
                             if animate:
@@ -1841,13 +2057,6 @@ class CoreAI:
                         pulse = getattr(self, "_ai_glow_breathe_animator", None)
                         if pulse is not None:
                             try: pulse.cancel()
-                            except Exception: pass
-                        try: glow.setAlpha(0.72)
-                        except Exception: pass
-                    elif was_keyboard_active and not keyboard_active:
-                        pulse = getattr(self, "_ai_glow_breathe_animator", None)
-                        if pulse is not None:
-                            try: pulse.start()
                             except Exception: pass
                     self._ai_keyboard_active = keyboard_active
                 except Exception: pass
@@ -1889,45 +2098,56 @@ class CoreAI:
             except Exception: pass
             Overshoot = jclass("android.view.animation.OvershootInterpolator")
             capsule.animate().translationY(0.0).scaleX(1.0).scaleY(1.0).alpha(1.0).setInterpolator(Overshoot(0.85)).setDuration(280).withLayer().start()
-            glow.animate().alpha(0.65).translationY(0.0).setDuration(280).withLayer().start()
             try:
-                ValueAnimator = jclass("android.animation.ValueAnimator")
-                Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
-                breathe = ValueAnimator.ofFloat(0.0, 1.0)
-                breathe.setDuration(2600)
-                breathe.setRepeatCount(4)
-                breathe.setRepeatMode(ValueAnimator.REVERSE)
-                class GlowBreathe(dynamic_proxy(Update)):
-                    def onAnimationUpdate(self_cb, animator):
-                        try:
-                            value = float(animator.getAnimatedValue())
-                            glow.setAlpha(0.65 + 0.35 * value)
-                            glow.setTranslationY(float(dp(12)) * (1.0 - value))
-                        except Exception: pass
-                breathe.addUpdateListener(GlowBreathe())
-                self._ai_glow_breathe_animator = breathe
-                breathe.start()
-                self._ai_glow_animators.append(breathe)
-                aura_anim = ValueAnimator.ofFloat(0.0, 1.0)
-                aura_anim.setDuration(2200)
-                aura_anim.setRepeatCount(4)
-                aura_anim.setRepeatMode(ValueAnimator.REVERSE)
-                class AuroraBreathe(dynamic_proxy(Update)):
-                    def onAnimationUpdate(self_cb, animator):
-                        try:
-                            value = float(animator.getAnimatedValue())
-                            aurora.setScaleX(0.96 + 0.10 * value)
-                            aurora.setScaleY(0.96 + 0.10 * value)
-                            aurora.setAlpha(0.65 + 0.35 * value)
-                            alpha = int(100 + 120 * value)
-                            aurora_bg.setStroke(dp(2), _i32((alpha << 24) | (0x37E9D4 if value < 0.5 else 0xA06BFF)))
-                        except Exception: pass
-                aura_anim.addUpdateListener(AuroraBreathe())
-                aura_anim.setStartDelay(150)
-                aura_anim.start()
-                self._ai_glow_animators.append(aura_anim)
+                glow.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+                glow.setVisibility(View.VISIBLE)
+                glow.setAlpha(0.0)
+                glow.setTranslationY(float(dp(70)))
+                glow.setScaleY(0.7)
+                entrance = glow.animate().translationY(0.0).scaleY(1.08).alpha(1.0).setDuration(320).withLayer()
+                class GlowSettle(dynamic_proxy(jclass("java.lang.Runnable"))):
+                    def run(self_cb):
+                        if getattr(self, "_ai_overlay", None) is not overlay: return
+                        glow.animate().scaleY(1.0).setDuration(110).withLayer().start()
+                entrance.withEndAction(GlowSettle()).start()
+                Handler = jclass("android.os.Handler")
+                glow_handler = Handler(jclass("android.os.Looper").getMainLooper())
+                class GlowFade(dynamic_proxy(jclass("java.lang.Runnable"))):
+                    def run(self_cb):
+                        if getattr(self, "_ai_overlay", None) is not overlay: return
+                        if bool(getattr(self, "_ai_keyboard_active", False)):
+                            # Keep the same final fade while the IME is visible; no pulse/geometry reset.
+                            pass
+                        fade = glow.animate().alpha(0.0).translationY(float(dp(40))).setDuration(650).withLayer()
+                        class GlowGone(dynamic_proxy(jclass("java.lang.Runnable"))):
+                            def run(self_end):
+                                try: glow.setVisibility(View.GONE)
+                                except Exception: pass
+                        fade.withEndAction(GlowGone()).start()
+                fade_task = GlowFade()
+                self._ai_glow_fade_handler, self._ai_glow_fade_runnable = glow_handler, fade_task
+                glow_handler.postDelayed(fade_task, 2200)
+                self._ai_glow_breathe_animator = None
+                self._ai_glow_animators.append(entrance)
             except Exception:
                 pass
+            try:
+                aura_anim = jclass("android.animation.ValueAnimator").ofFloat(0.0, 1.0)
+                Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
+                aura_anim.setDuration(900)
+                class AuroraEntrance(dynamic_proxy(Update)):
+                    def onAnimationUpdate(self_cb, animator):
+                        try:
+                            value = float(animator.getAnimatedValue())
+                            aurora.setScaleX(0.96 + 0.04 * value)
+                            aurora.setScaleY(0.96 + 0.04 * value)
+                            aurora.setAlpha(0.45 + 0.2 * value)
+                        except Exception: pass
+                aura_anim.addUpdateListener(AuroraEntrance())
+                aura_anim.setStartDelay(100)
+                aura_anim.start()
+                self._ai_glow_animators.append(aura_anim)
+            except Exception: pass
             capsule_sheen.bringToFront()
             card_sheen.bringToFront()
             run_sheen(capsule_sheen)
@@ -1959,6 +2179,13 @@ class CoreAI:
             except Exception: pass
         self._ai_glow_animators = []
         self._ai_typing_animator = None
+        fade_handler = getattr(self, "_ai_glow_fade_handler", None)
+        fade_runnable = getattr(self, "_ai_glow_fade_runnable", None)
+        if fade_handler is not None and fade_runnable is not None:
+            try: fade_handler.removeCallbacks(fade_runnable)
+            except Exception: pass
+        self._ai_glow_fade_handler = None
+        self._ai_glow_fade_runnable = None
         try:
             handler = getattr(self, "_ai_typewriter_handler", None)
             runnable = getattr(self, "_ai_typewriter_runnable", None)
@@ -1974,7 +2201,7 @@ class CoreAI:
         self._ai_keyboard_poll_handler = None
         self._ai_keyboard_poll_runnable = None
         capsule = getattr(self, "_ai_sheet", None)
-        card = getattr(self, "_ai_response_card", None)
+        card = getattr(self, "_ai_card_frame", None) or getattr(self, "_ai_response_card", None)
         def cancel_view_animations(view):
             if view is None:
                 return
@@ -2013,6 +2240,7 @@ class CoreAI:
             self._ai_overlay = None
             self._ai_sheet = None
             self._ai_response_card = None
+            self._ai_card_frame = None
             self._ai_last_kb_h = 0
             self._ai_keyboard_active = False
             self._ai_glow_breathe_animator = None
@@ -2055,12 +2283,36 @@ class CoreAI:
             Button = jclass("org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener")
             Click = jclass("android.view.View$OnClickListener")
             Color = jclass("android.graphics.Color")
+            Shape = jclass("android.graphics.drawable.GradientDrawable")
             TypedValue = jclass("android.util.TypedValue")
             density = float(activity.getResources().getDisplayMetrics().density)
             dp = lambda value: int(float(value) * density)
             panel = Linear(activity)
             panel.setOrientation(Linear.VERTICAL)
             panel.setPadding(dp(18), dp(8), dp(18), dp(4))
+            profanity_button = Text(activity)
+            profanity_button.setTextColor(_i32(0xFFD9FFF8))
+            profanity_button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16)
+            profanity_button.setGravity(17)
+            profanity_button.setPadding(dp(12), dp(15), dp(12), dp(15))
+            profanity_lp = Linear.LayoutParams(-1, -2)
+            profanity_lp.bottomMargin = dp(9)
+            panel.addView(profanity_button, profanity_lp)
+            def refresh_profanity_button():
+                enabled = bool(self.get_setting("nc_ai_profanity", False))
+                profanity_button.setText("🤬 Матерный режим: " + ("ВКЛ" if enabled else "ВЫКЛ"))
+                background = Shape()
+                background.setShape(Shape.RECTANGLE)
+                background.setColor(_i32(0xFF17483F if enabled else 0xFF15313A))
+                background.setCornerRadius(float(dp(16)))
+                background.setStroke(dp(1), _i32(0xFF00D2B8 if enabled else 0xFF386B7D))
+                profanity_button.setBackground(background)
+            refresh_profanity_button()
+            class ProfanitySettingsClick(dynamic_proxy(Click)):
+                def onClick(self_cb, view):
+                    self.set_setting("nc_ai_profanity", not bool(self.get_setting("nc_ai_profanity", False)))
+                    refresh_profanity_button()
+            profanity_button.setOnClickListener(ProfanitySettingsClick())
             field = Edit(activity)
             field.setSingleLine(True)
             field.setHint("Имя ассистента")
@@ -2089,6 +2341,42 @@ class CoreAI:
                     refresh_always_button()
             always_button.setOnClickListener(AlwaysListenClick())
 
+            model_title = Text(activity)
+            model_title.setText("Модель ответа")
+            model_title.setTextColor(_i32(0xFF8DF8ED))
+            model_title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13)
+            model_title.setPadding(0, dp(8), 0, dp(5))
+            panel.addView(model_title)
+            model_grid = Linear(activity)
+            model_grid.setOrientation(Linear.HORIZONTAL)
+            def refresh_settings_models():
+                selected = self._ai_selected_model()
+                for model_id, model_label, button in settings_model_buttons:
+                    allowed = self._ai_model_allowed(model_id)
+                    button.setText(("" if allowed else "🔒 ") + model_label)
+                    button.setTextColor(_i32(0xFFFFFFFF if selected == model_id else (0xFF8DF8ED if allowed else 0xFF858895)))
+                    button.setBackgroundColor(_i32(0xFF17434A if selected == model_id else 0xFF171C25))
+            settings_model_buttons = []
+            for model_id, model_label, _required in self._ai_model_catalog():
+                button = Text(activity)
+                button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10)
+                button.setGravity(17)
+                button.setPadding(dp(4), dp(10), dp(4), dp(10))
+                button.setSingleLine(True)
+                lp = Linear.LayoutParams(0, -2, 1.0)
+                lp.rightMargin = dp(4)
+                model_grid.addView(button, lp)
+                settings_model_buttons.append((model_id, model_label, button))
+                def choose_setting_model(model=model_id):
+                    if not self._ai_model_allowed(model):
+                        self._toast("🔒 Эта модель доступна на более высоком тарифе")
+                        return
+                    self.set_setting("nc_ai_model", model)
+                    refresh_settings_models()
+                button.setOnClickListener(self._ai_click_listener(choose_setting_model))
+            panel.addView(model_grid, Linear.LayoutParams(-1, -2))
+            refresh_settings_models()
+
             def add_option(label, index):
                 option = Text(activity)
                 option.setText(label)
@@ -2106,7 +2394,6 @@ class CoreAI:
                 option.setOnClickListener(OptionClick())
 
             add_option("Характер / Стиль: " + str(self.get_setting("nc_ai_style", "Краткий")), 1)
-            add_option("🤬 Дерзкий стиль (с матом): " + ("ВКЛ" if bool(self.get_setting("nc_ai_profanity", False)) else "ВЫКЛ"), 4)
             add_option("Отклик на имя голосом: " + ("ВКЛ" if self.get_setting("nc_ai_voice_wake", True) else "ВЫКЛ"), 2)
             add_option("Жест свайпа справа: " + ("ВКЛ" if self.get_setting("nc_ai_edge_gesture", True) else "ВЫКЛ"), 3)
 
