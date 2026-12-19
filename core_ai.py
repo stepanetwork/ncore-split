@@ -4,6 +4,7 @@ import json
 import time
 import base64
 import threading
+import re
 import urllib.request
 import urllib.error
 import client_utils
@@ -110,7 +111,13 @@ class CoreAI:
         def request_worker():
             try:
                 raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                request = urllib.request.Request(endpoint + "/ai/chat", data=raw, headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
+                request = urllib.request.Request(endpoint + "/ai/chat", data=raw, headers={
+                    "User-Agent": "Mozilla/5.0 (Linux; Android 14; SM-A536B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+                    "Accept": "application/json, text/plain, */*",
+                    "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8",
+                    "Origin": "https://nullcore.app",
+                    "Content-Type": "application/json; charset=utf-8",
+                }, method="POST")
                 with urllib.request.urlopen(request, timeout=60) as response:
                     data = json.loads(response.read().decode("utf-8") or "{}")
                 if not data.get("ok"):
@@ -502,6 +509,7 @@ class CoreAI:
             overlay.setClickable(True)
             overlay.setFocusable(True)
             overlay.setFocusableInTouchMode(True)
+            self._ai_glow_animators = []
             overlay.setClipChildren(False)
             overlay.setClipToPadding(False)
             glow = View(activity)
@@ -570,6 +578,64 @@ class CoreAI:
                     line(6, 6, 18, 18); line(18, 6, 6, 18)
                 return BitmapDrawable(activity.getResources(), bitmap)
 
+            def apply_shadow(view, color, elevation_dp):
+                try:
+                    view.setElevation(float(dp(elevation_dp)))
+                    view.setOutlineSpotShadowColor(_i32(color))
+                except Exception:
+                    try: view.setElevation(float(dp(elevation_dp)))
+                    except Exception: pass
+
+            def spring_button(button):
+                try:
+                    button.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+                    class SpringTouch(dynamic_proxy(TouchListener)):
+                        def onTouch(self_cb, view, event):
+                            try:
+                                action = int(event.getActionMasked())
+                                if action == MotionEvent.ACTION_DOWN:
+                                    view.animate().cancel()
+                                    view.animate().scaleX(0.88).scaleY(0.88).setDuration(75).withLayer().start()
+                                elif action in (MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL):
+                                    view.animate().cancel()
+                                    bounce = view.animate().scaleX(1.04).scaleY(1.04).setDuration(90).withLayer()
+                                    settle = lambda: view.animate().scaleX(1.0).scaleY(1.0).setDuration(105).withLayer().start()
+                                    bounce.withEndAction(self._ai_runnable(settle)).start()
+                            except Exception:
+                                pass
+                            return False
+                    button.setOnTouchListener(SpringTouch())
+                except Exception:
+                    pass
+                return button
+
+            def make_sheen(view, lp, corner_dp):
+                sheen = View(activity)
+                sheen.setClickable(False)
+                sheen.setFocusable(False)
+                sheen_bg = GradientDrawable()
+                sheen_bg.setShape(GradientDrawable.RECTANGLE)
+                sheen_bg.setOrientation(Orientation.LEFT_RIGHT)
+                sheen_bg.setColors(self._to_int_arr([_i32(0x00FFFFFF), _i32(0x55D8FFFF), _i32(0x00FFFFFF)]))
+                sheen_bg.setCornerRadius(float(dp(corner_dp)))
+                sheen.setBackground(sheen_bg)
+                sheen.setAlpha(0.0)
+                sheen.setRotation(-18.0)
+                sheen.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+                overlay.addView(sheen, lp)
+                return sheen
+
+            def run_sheen(sheen):
+                if sheen is None:
+                    return
+                try:
+                    sheen.animate().cancel()
+                    sheen.setAlpha(0.0)
+                    sheen.setTranslationX(float(-screen_w * 0.72))
+                    sheen.animate().translationX(float(screen_w * 1.1)).alpha(0.72).setDuration(520).withLayer().withEndAction(self._ai_runnable(lambda: sheen.setAlpha(0.0))).start()
+                except Exception:
+                    pass
+
             def icon_button(kind, callback, width=42, height=46, bg_color=None):
                 button = ImageView(activity)
                 button.setImageDrawable(vector_icon(kind))
@@ -584,6 +650,7 @@ class CoreAI:
                 button.setOnClickListener(self._ai_click_listener(callback))
                 button.setContentDescription({"plus": "Действия", "crop": "Выделить экран", "gear": "Настройки", "mic": "Голосовой ввод", "up": "Отправить", "close": "Закрыть"}.get(kind, kind))
                 button.setLayoutParams(LinearLayout.LayoutParams(dp(width), dp(height)))
+                spring_button(button)
                 return button
 
             capsule = LinearLayout(activity)
@@ -604,6 +671,33 @@ class CoreAI:
             capsule_lp.rightMargin = dp(14)
             capsule_lp.bottomMargin = nav_h + dp(14)
             capsule.setLayoutParams(capsule_lp)
+            apply_shadow(capsule, 0xFF37E9D4, 16)
+
+            # Layered aurora outline sits beneath the glass capsule and softly breathes.
+            aurora = View(activity)
+            aurora.setClickable(False)
+            aurora.setFocusable(False)
+            aurora_bg = GradientDrawable()
+            aurora_bg.setShape(GradientDrawable.RECTANGLE)
+            aurora_bg.setColor(_i32(0x162FDFD1))
+            aurora_bg.setCornerRadius(float(dp(31)))
+            aurora_bg.setStroke(dp(2), _i32(0xAA35E8D2))
+            aurora.setBackground(aurora_bg)
+            aurora.setAlpha(0.65)
+            aurora.setScaleX(0.96)
+            aurora.setScaleY(0.96)
+            aurora.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+            aurora_lp = FrameLayout.LayoutParams(-1, dp(62), Gravity.BOTTOM | Gravity.LEFT | Gravity.RIGHT)
+            aurora_lp.leftMargin = dp(10)
+            aurora_lp.rightMargin = dp(10)
+            aurora_lp.bottomMargin = nav_h + dp(10)
+            overlay.addView(aurora, 1, aurora_lp)
+            apply_shadow(aurora, 0xFF8A5CFF, 12)
+
+            capsule_sheen_lp = FrameLayout.LayoutParams(int(screen_w * 0.62), dp(60), Gravity.BOTTOM | Gravity.LEFT)
+            capsule_sheen_lp.leftMargin = dp(20)
+            capsule_sheen_lp.bottomMargin = nav_h + dp(11)
+            capsule_sheen = make_sheen(None, capsule_sheen_lp, 26)
 
             field = EditText(activity)
             field.setSingleLine(True)
@@ -650,6 +744,7 @@ class CoreAI:
                 text.setPadding(dp(8), dp(6), dp(16), dp(6))
                 row.addView(text)
                 row.setOnClickListener(self._ai_click_listener(action))
+                spring_button(row)
                 mini_menu.addView(row, LinearLayout.LayoutParams(-1, dp(40)))
             mini_menu.setVisibility(View.GONE)
             menu_lp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT)
@@ -671,6 +766,12 @@ class CoreAI:
             card_lp.leftMargin = dp(14); card_lp.rightMargin = dp(14)
             card_lp.bottomMargin = nav_h + dp(14) + dp(54) + dp(9)
             overlay.addView(response_card, card_lp)
+            apply_shadow(response_card, 0xFF9B67FF, 14)
+            card_sheen_lp = FrameLayout.LayoutParams(int(screen_w * 0.72), dp(78), Gravity.BOTTOM | Gravity.LEFT)
+            card_sheen_lp.leftMargin = dp(20)
+            card_sheen_lp.bottomMargin = card_lp.bottomMargin + dp(2)
+            card_sheen = make_sheen(None, card_sheen_lp, 19)
+            card_sheen.setVisibility(View.GONE)
 
             question_row = LinearLayout(activity)
             question_row.setOrientation(LinearLayout.HORIZONTAL)
@@ -687,6 +788,7 @@ class CoreAI:
             close.setImageDrawable(vector_icon("close", 18))
             close.setScaleType(ImageView.ScaleType.CENTER_INSIDE)
             close.setOnClickListener(self._ai_click_listener(lambda: self._ai_close_sheet(activity, overlay)))
+            spring_button(close)
             question_row.addView(close, LinearLayout.LayoutParams(dp(34), dp(34)))
             answer_bubble = TextView(activity)
             answer_bubble.setTextColor(_i32(0xFFF0F1F4))
@@ -695,6 +797,10 @@ class CoreAI:
             answer_bubble.setBackground(shape(0x332D3542, 15))
             answer_bubble.setText("Володя печатает...")
             answer_bubble.setMaxHeight(int(screen_h * 0.38))
+            try:
+                answer_bubble.setMovementMethod(jclass("android.text.method.ScrollingMovementMethod").getInstance())
+            except Exception:
+                pass
             response_card.addView(answer_bubble, LinearLayout.LayoutParams(-1, -2))
             action_row = LinearLayout(activity)
             action_row.setOrientation(LinearLayout.HORIZONTAL)
@@ -717,7 +823,7 @@ class CoreAI:
                     Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
                     pulse = ValueAnimator.ofFloat(0.45, 1.0)
                     pulse.setDuration(650)
-                    pulse.setRepeatCount(-1)
+                    pulse.setRepeatCount(3)
                     pulse.setRepeatMode(ValueAnimator.REVERSE)
                     class TypingPulse(dynamic_proxy(Update)):
                         def onAnimationUpdate(self_cb, animator):
@@ -742,6 +848,59 @@ class CoreAI:
                 except Exception:
                     view.setAlpha(1.0)
 
+            def cancel_typewriter():
+                handler = getattr(self, "_ai_typewriter_handler", None)
+                runnable = getattr(self, "_ai_typewriter_runnable", None)
+                if handler is not None and runnable is not None:
+                    try: handler.removeCallbacks(runnable)
+                    except Exception: pass
+                self._ai_typewriter_handler = None
+                self._ai_typewriter_runnable = None
+
+            def typewriter_reveal(answer, on_complete=None):
+                cancel_typewriter()
+                pieces = re.findall(r"\S+\s*", str(answer or ""))
+                if not pieces:
+                    answer_bubble.setText("")
+                    if on_complete: on_complete()
+                    return
+                try:
+                    Handler = jclass("android.os.Handler")
+                    Looper = jclass("android.os.Looper")
+                    handler = Handler(Looper.getMainLooper())
+                    state = {"index": 0, "shown": ""}
+                    class Typewriter(dynamic_proxy(jclass("java.lang.Runnable"))):
+                        def run(self_cb):
+                            try:
+                                if getattr(self, "_ai_overlay", None) is not overlay:
+                                    cancel_typewriter()
+                                    return
+                                state["shown"] += pieces[state["index"]]
+                                state["index"] += 1
+                                answer_bubble.setText(state["shown"])
+                                layout = answer_bubble.getLayout()
+                                if layout is not None:
+                                    bottom = max(0, int(layout.getLineTop(layout.getLineCount()) - answer_bubble.getHeight()))
+                                    answer_bubble.scrollTo(0, bottom)
+                                if state["index"] < len(pieces):
+                                    handler.postDelayed(self_cb, 18)
+                                else:
+                                    self._ai_typewriter_handler = None
+                                    self._ai_typewriter_runnable = None
+                                    if on_complete: on_complete()
+                            except Exception:
+                                cancel_typewriter()
+                                answer_bubble.setText(str(answer or ""))
+                                if on_complete: on_complete()
+                    runnable = Typewriter()
+                    self._ai_typewriter_handler = handler
+                    self._ai_typewriter_runnable = runnable
+                    answer_bubble.setText("")
+                    handler.post(runnable)
+                except Exception:
+                    answer_bubble.setText(str(answer or ""))
+                    if on_complete: on_complete()
+
             def show_actions(answer):
                 action_row.removeAllViews()
                 for label, action in (("Копировать", lambda value=str(answer): self._ai_copy(value)),
@@ -754,11 +913,42 @@ class CoreAI:
                     button.setAlpha(0.0)
                     button.setTranslationY(float(dp(7)))
                     button.setOnClickListener(self._ai_click_listener(action))
+                    spring_button(button)
                     action_row.addView(button)
                     button.animate().alpha(1.0).translationY(0.0).setDuration(200).withLayer().start()
                 action_row.setAlpha(0.0)
                 action_row.setVisibility(View.VISIBLE)
                 action_row.animate().alpha(1.0).setDuration(200).withLayer().start()
+
+            send_pulse = {"animator": None}
+            def stop_send_pulse():
+                animator = send_pulse.get("animator")
+                if animator is not None:
+                    try: animator.cancel()
+                    except Exception: pass
+                send_pulse["animator"] = None
+                try: send.setElevation(float(dp(2)))
+                except Exception: pass
+
+            def start_send_pulse():
+                stop_send_pulse()
+                try:
+                    ValueAnimator = jclass("android.animation.ValueAnimator")
+                    Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
+                    pulse = ValueAnimator.ofFloat(0.0, 1.0)
+                    pulse.setDuration(720)
+                    pulse.setRepeatCount(3)
+                    pulse.setRepeatMode(ValueAnimator.REVERSE)
+                    class SendGlow(dynamic_proxy(Update)):
+                        def onAnimationUpdate(self_cb, animator):
+                            try: send.setElevation(float(dp(3 + 5 * float(animator.getAnimatedValue()))))
+                            except Exception: pass
+                    pulse.addUpdateListener(SendGlow())
+                    send_pulse["animator"] = pulse
+                    self._ai_glow_animators.append(pulse)
+                    pulse.start()
+                except Exception:
+                    pass
 
             menu_open = {"value": False}
             def toggle_menu():
@@ -777,10 +967,12 @@ class CoreAI:
             history = self._ai_history()
             def expand_sheet():
                 response_card.setVisibility(View.VISIBLE)
+                card_sheen.setVisibility(View.VISIBLE)
                 mini_menu.setVisibility(View.GONE)
                 menu_open["value"] = False
                 response_card.requestLayout()
                 response_card.animate().translationY(0.0).alpha(1.0).setInterpolator(jclass("android.view.animation.DecelerateInterpolator")()).setDuration(240).withLayer().start()
+                run_sheen(card_sheen)
 
             def update_send_state(*args):
                 enabled = bool(str(field.getText().toString()).strip())
@@ -792,7 +984,11 @@ class CoreAI:
                     send_bg.setOrientation(Orientation.TL_BR)
                 else:
                     send_bg.setColor(_i32(0xFF252A35))
+                    stop_send_pulse()
                 send.setBackground(send_bg)
+                current_pulse = send_pulse.get("animator")
+                if enabled and (current_pulse is None or not bool(current_pulse.isRunning())):
+                    start_send_pulse()
             class InputWatcher(dynamic_proxy(TextWatcher)):
                 def beforeTextChanged(self_cb, text, start, count, after): pass
                 def onTextChanged(self_cb, text, start, before, count): update_send_state()
@@ -811,6 +1007,7 @@ class CoreAI:
                 expand_sheet()
                 field.setText("")
                 question_pill.setText(prompt)
+                cancel_typewriter()
                 answer_bubble.setText("Володя печатает...")
                 answer_bubble.setAlpha(1.0)
                 action_row.setVisibility(View.GONE)
@@ -828,11 +1025,11 @@ class CoreAI:
                                 reveal_answer(answer_bubble)
                                 return
                             answer = str((data or {}).get("reply", ""))
-                            answer_bubble.setText(answer)
+                            answer_bubble.setText("")
                             reveal_answer(answer_bubble)
                             history.append({"role": "assistant", "content": answer})
                             self._ai_save_history(history)
-                            show_actions(answer)
+                            typewriter_reveal(answer, lambda: show_actions(answer))
                         except Exception as exc:
                             try:
                                 stop_typing_pulse()
@@ -875,7 +1072,6 @@ class CoreAI:
             self._ai_input_field = field
             self._ai_history_runtime = history
             self._ai_glow_view = glow
-            self._ai_glow_animators = []
             self._ai_open_dialog = True
             Overshoot = jclass("android.view.animation.OvershootInterpolator")
             capsule.animate().translationY(0.0).scaleX(1.0).scaleY(1.0).alpha(1.0).setInterpolator(Overshoot(0.85)).setDuration(280).withLayer().start()
@@ -885,7 +1081,7 @@ class CoreAI:
                 Update = jclass("android.animation.ValueAnimator$AnimatorUpdateListener")
                 breathe = ValueAnimator.ofFloat(0.0, 1.0)
                 breathe.setDuration(2600)
-                breathe.setRepeatCount(-1)
+                breathe.setRepeatCount(4)
                 breathe.setRepeatMode(ValueAnimator.REVERSE)
                 class GlowBreathe(dynamic_proxy(Update)):
                     def onAnimationUpdate(self_cb, animator):
@@ -897,8 +1093,29 @@ class CoreAI:
                 breathe.addUpdateListener(GlowBreathe())
                 breathe.start()
                 self._ai_glow_animators.append(breathe)
+                aura_anim = ValueAnimator.ofFloat(0.0, 1.0)
+                aura_anim.setDuration(2200)
+                aura_anim.setRepeatCount(4)
+                aura_anim.setRepeatMode(ValueAnimator.REVERSE)
+                class AuroraBreathe(dynamic_proxy(Update)):
+                    def onAnimationUpdate(self_cb, animator):
+                        try:
+                            value = float(animator.getAnimatedValue())
+                            aurora.setScaleX(0.96 + 0.10 * value)
+                            aurora.setScaleY(0.96 + 0.10 * value)
+                            aurora.setAlpha(0.65 + 0.35 * value)
+                            alpha = int(100 + 120 * value)
+                            aurora_bg.setStroke(dp(2), _i32((alpha << 24) | (0x37E9D4 if value < 0.5 else 0xA06BFF)))
+                        except Exception: pass
+                aura_anim.addUpdateListener(AuroraBreathe())
+                aura_anim.setStartDelay(150)
+                aura_anim.start()
+                self._ai_glow_animators.append(aura_anim)
             except Exception:
                 pass
+            capsule_sheen.bringToFront()
+            card_sheen.bringToFront()
+            run_sheen(capsule_sheen)
             self._ai_install_edge_gesture(activity)
             overlay.requestFocus()
             if initial_prompt:
@@ -927,6 +1144,13 @@ class CoreAI:
             except Exception: pass
         self._ai_glow_animators = []
         self._ai_typing_animator = None
+        try:
+            handler = getattr(self, "_ai_typewriter_handler", None)
+            runnable = getattr(self, "_ai_typewriter_runnable", None)
+            if handler is not None and runnable is not None: handler.removeCallbacks(runnable)
+        except Exception: pass
+        self._ai_typewriter_handler = None
+        self._ai_typewriter_runnable = None
         capsule = getattr(self, "_ai_sheet", None)
         card = getattr(self, "_ai_response_card", None)
         def cancel_view_animations(view):
