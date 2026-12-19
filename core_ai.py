@@ -2818,84 +2818,166 @@ class CoreAI:
         return bitmap
 
     def _ai_show_lasso(self, activity, bitmap):
-        FrameLayout=jclass("android.widget.FrameLayout"); View=jclass("android.view.View"); TextView=jclass("android.widget.TextView"); MotionEvent=jclass("android.view.MotionEvent"); Color=jclass("android.graphics.Color"); Paint=jclass("android.graphics.Paint"); Path=jclass("android.graphics.Path"); RectF=jclass("android.graphics.RectF"); Gravity=jclass("android.view.Gravity"); OnTouchListener=jclass("android.view.View$OnTouchListener"); OnClickListener=jclass("android.view.View$OnClickListener"); density=float(activity.getResources().getDisplayMetrics().density); decor=activity.getWindow().getDecorView(); overlay=FrameLayout(activity); overlay.setBackgroundColor(_i32(0x66304050)); width=float(decor.getWidth()); height=float(decor.getHeight()); points=[]
-        initial = RectF(width*.2, height*.28, width*.8, height*.68)
+        FrameLayout = jclass("android.widget.FrameLayout")
+        ImageView = jclass("android.widget.ImageView")
+        TextView = jclass("android.widget.TextView")
+        View = jclass("android.view.View")
+        MotionEvent = jclass("android.view.MotionEvent")
+        Color = jclass("android.graphics.Color")
+        Bitmap = jclass("android.graphics.Bitmap")
+        Config = jclass("android.graphics.Bitmap$Config")
+        Canvas = jclass("android.graphics.Canvas")
+        Paint = jclass("android.graphics.Paint")
+        Path = jclass("android.graphics.Path")
+        RectF = jclass("android.graphics.RectF")
+        PorterDuff = jclass("android.graphics.PorterDuff")
+        Gravity = jclass("android.view.Gravity")
+        OnTouchListener = jclass("android.view.View$OnTouchListener")
+        density = float(activity.getResources().getDisplayMetrics().density)
+        decor = activity.getWindow().getDecorView()
+        overlay = FrameLayout(activity)
+        overlay.setBackgroundColor(_i32(0x66304050))
+        width = max(1, int(decor.getWidth()))
+        height = max(1, int(decor.getHeight()))
+        points = []
+        initial = RectF(width * .2, height * .28, width * .8, height * .68)
         rect_state = {"rect": initial, "drag": -1, "start_x": 0.0, "start_y": 0.0, "free": False}
-        class LassoView(dynamic_proxy(View)):
-            def __init__(self,ctx):
-                super().__init__(ctx); self.paint=Paint(3); self.paint.setColor(jint(_i32(0xFF00D2B8))); self.paint.setStrokeWidth(max(3.0,3.0*density)); self.paint.setStyle(Paint.Style.STROKE); self.path=Path()
-            def onDraw(self,canvas):
-                try:
-                    r=rect_state["rect"]
-                    haze=Paint(3); haze.setColor(jint(_i32(0x5500D2B8))); haze.setStrokeWidth(15*density); haze.setStyle(Paint.Style.STROKE); canvas.drawRoundRect(r, 12*density, 12*density, haze); canvas.drawRoundRect(r, 12*density, 12*density, self.paint)
-                    glow=Paint(3); glow.setStyle(Paint.Style.FILL); glow.setColor(jint(_i32(0xFF9BFFF4))); glow.setShadowLayer(12*density,0,0,_i32(0xFF00E8D0))
-                    for px,py in ((r.left,r.top),(r.right,r.top),(r.right,r.bottom),(r.left,r.bottom)):
-                        canvas.drawCircle(px,py,7*density,glow); canvas.drawCircle(px,py,3*density,self.paint)
-                except Exception: pass
-        lasso=LassoView(activity)
-        def touch(_p,view,event):
-            action=int(event.getActionMasked()); x=float(event.getX()); y=float(event.getY())
-            r=rect_state["rect"]
-            corners=((r.left,r.top),(r.right,r.top),(r.right,r.bottom),(r.left,r.bottom))
-            if action==0:
-                points[:]=[(x,y)]; rect_state["drag"]=-1; rect_state["free"]=False
-                radius=28*density
-                for index,(cx,cy) in enumerate(corners):
-                    if (x-cx)**2+(y-cy)**2 <= radius**2:
-                        rect_state["drag"]=index; break
-                rect_state["start_x"],rect_state["start_y"]=x,y
-                if rect_state["drag"] < 0 and not (r.left<=x<=r.right and r.top<=y<=r.bottom):
-                    rect_state["free"]=True; lasso.path.reset(); lasso.path.moveTo(x,y)
-                lasso.invalidate(); return True
-            if action==2:
+
+        # Keep drawing state in a mutable ARGB bitmap; ImageView is a concrete Android View.
+        drawing_bitmap = Bitmap.createBitmap(width, height, Config.ARGB_8888)
+        drawing_canvas = Canvas(drawing_bitmap)
+        lasso = ImageView(activity)
+        lasso.setScaleType(ImageView.ScaleType.FIT_XY)
+        lasso.setImageBitmap(drawing_bitmap)
+        lasso.setLayerType(View.LAYER_TYPE_HARDWARE, None)
+        trail = Path()
+        stroke = Paint(Paint.ANTI_ALIAS_FLAG)
+        stroke.setColor(jint(_i32(0xFF00D2B8)))
+        stroke.setStrokeWidth(max(3.0, 3.0 * density))
+        stroke.setStyle(Paint.Style.STROKE)
+        stroke.setStrokeJoin(Paint.Join.ROUND)
+        stroke.setStrokeCap(Paint.Cap.ROUND)
+        haze = Paint(Paint.ANTI_ALIAS_FLAG)
+        haze.setColor(jint(_i32(0x5500D2B8)))
+        haze.setStrokeWidth(15.0 * density)
+        haze.setStyle(Paint.Style.STROKE)
+        haze.setStrokeJoin(Paint.Join.ROUND)
+        haze.setStrokeCap(Paint.Cap.ROUND)
+        marker = Paint(Paint.ANTI_ALIAS_FLAG)
+        marker.setColor(jint(_i32(0xFF9BFFF4)))
+        marker.setStyle(Paint.Style.FILL)
+        marker.setShadowLayer(12.0 * density, 0.0, 0.0, _i32(0xFF00E8D0))
+        def redraw_lasso():
+            drawing_canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            if points and rect_state["free"]:
+                drawing_canvas.drawPath(trail, haze)
+                drawing_canvas.drawPath(trail, stroke)
+            r = rect_state["rect"]
+            drawing_canvas.drawRoundRect(r, 12.0 * density, 12.0 * density, haze)
+            drawing_canvas.drawRoundRect(r, 12.0 * density, 12.0 * density, stroke)
+            for px, py in ((r.left, r.top), (r.right, r.top), (r.right, r.bottom), (r.left, r.bottom)):
+                drawing_canvas.drawCircle(px, py, 7.0 * density, marker)
+                drawing_canvas.drawCircle(px, py, 3.0 * density, stroke)
+            lasso.invalidate()
+
+        redraw_lasso()
+
+        def touch(view, event):
+            action = int(event.getActionMasked())
+            x, y = float(event.getX()), float(event.getY())
+            r = rect_state["rect"]
+            corners = ((r.left, r.top), (r.right, r.top), (r.right, r.bottom), (r.left, r.bottom))
+            if action == MotionEvent.ACTION_DOWN:
+                points[:] = [(x, y)]
+                rect_state["drag"] = -1
+                rect_state["free"] = False
+                for index, (cx, cy) in enumerate(corners):
+                    if (x - cx) ** 2 + (y - cy) ** 2 <= (28.0 * density) ** 2:
+                        rect_state["drag"] = index
+                        break
+                rect_state["start_x"], rect_state["start_y"] = x, y
+                if rect_state["drag"] < 0 and not (r.left <= x <= r.right and r.top <= y <= r.bottom):
+                    rect_state["free"] = True
+                    trail.reset()
+                    trail.moveTo(x, y)
+                redraw_lasso()
+                return True
+            if action == MotionEvent.ACTION_MOVE:
                 if rect_state["drag"] >= 0:
-                    index=rect_state["drag"]; vals=[r.left,r.top,r.right,r.bottom]
-                    if index in (0,3): vals[0]=x
-                    else: vals[2]=x
-                    if index in (0,1): vals[1]=y
-                    else: vals[3]=y
-                    rect_state["rect"]=RectF(max(0,min(vals[0],vals[2])),max(0,min(vals[1],vals[3])),min(width,max(vals[0],vals[2])),min(height,max(vals[1],vals[3])))
+                    index = rect_state["drag"]
+                    vals = [r.left, r.top, r.right, r.bottom]
+                    if index in (0, 3): vals[0] = x
+                    else: vals[2] = x
+                    if index in (0, 1): vals[1] = y
+                    else: vals[3] = y
+                    rect_state["rect"] = RectF(max(0, min(vals[0], vals[2])), max(0, min(vals[1], vals[3])), min(width, max(vals[0], vals[2])), min(height, max(vals[1], vals[3])))
                 elif rect_state["free"]:
-                    points.append((x,y)); lasso.path.lineTo(x,y)
+                    points.append((x, y))
+                    trail.lineTo(x, y)
                 else:
-                    dx=x-rect_state["start_x"]; dy=y-rect_state["start_y"]
-                    rect_state["rect"]=RectF(max(0,min(width-(r.right-r.left),r.left+dx)),max(0,min(height-(r.bottom-r.top),r.top+dy)),max(0,min(width,r.right+dx)),max(0,min(height,r.bottom+dy)))
-                    rect_state["start_x"],rect_state["start_y"]=x,y
-                lasso.invalidate(); return True
-            if action==1:
-                if rect_state["free"] and points:
-                    points.append((x,y)); xs=[p[0] for p in points]; ys=[p[1] for p in points]; span=max(max(xs)-min(xs),max(ys)-min(ys))
-                    if span>=8*density: rect_state["rect"]=RectF(max(0,min(xs)),max(0,min(ys)),min(width,max(xs)),min(height,max(ys)))
-                rect=rect_state["rect"]
-                self._ai_finish_lasso(activity,bitmap,overlay,rect,float(getattr(self,"_ai_capture_scale",1.0)))
+                    dx, dy = x - rect_state["start_x"], y - rect_state["start_y"]
+                    rect_state["rect"] = RectF(max(0, min(width - (r.right - r.left), r.left + dx)), max(0, min(height - (r.bottom - r.top), r.top + dy)), max(0, min(width, r.right + dx)), max(0, min(height, r.bottom + dy)))
+                    rect_state["start_x"], rect_state["start_y"] = x, y
+                redraw_lasso()
+                return True
+            if action in (MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL):
+                if action == MotionEvent.ACTION_UP and rect_state["free"] and points:
+                    points.append((x, y))
+                    xs, ys = [p[0] for p in points], [p[1] for p in points]
+                    if max(max(xs) - min(xs), max(ys) - min(ys)) >= 8.0 * density:
+                        rect_state["rect"] = RectF(max(0, min(xs)), max(0, min(ys)), min(width, max(xs)), min(height, max(ys)))
+                redraw_lasso()
+                if action == MotionEvent.ACTION_UP:
+                    self._ai_finish_lasso(activity, bitmap, overlay, rect_state["rect"], float(getattr(self, "_ai_capture_scale", 1.0)))
                 return True
             return True
+
         class LassoTouchListener(dynamic_proxy(OnTouchListener)):
             def onTouch(self_cb, view, event):
-                return touch(None, view, event)
-        lasso.setOnTouchListener(LassoTouchListener()); overlay.addView(lasso,FrameLayout.LayoutParams(-1,-1))
-        preview = jclass("android.widget.ImageView")(activity); preview.setScaleType(jclass("android.widget.ImageView$ScaleType").FIT_CENTER); preview.setBackgroundColor(_i32(0xCC151720))
-        preview_lp=FrameLayout.LayoutParams(int(132*density),int(92*density),Gravity.BOTTOM|Gravity.RIGHT); preview_lp.rightMargin=int(14*density); preview_lp.bottomMargin=int(14*density); overlay.addView(preview,preview_lp)
+                return touch(view, event)
+        lasso.setOnTouchListener(LassoTouchListener())
+        overlay.addView(lasso, FrameLayout.LayoutParams(-1, -1))
+        preview = ImageView(activity)
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER)
+        preview.setBackgroundColor(_i32(0xCC151720))
+        preview_lp = FrameLayout.LayoutParams(int(132 * density), int(92 * density), Gravity.BOTTOM | Gravity.RIGHT)
+        preview_lp.rightMargin = int(14 * density)
+        preview_lp.bottomMargin = int(14 * density)
+        overlay.addView(preview, preview_lp)
+
         def update_preview():
             try:
-                r=rect_state["rect"]; factor=float(getattr(self,"_ai_capture_scale",1.0))
-                left=max(0,min(bitmap.getWidth()-1,int(r.left*factor))); top=max(0,min(bitmap.getHeight()-1,int(r.top*factor)))
-                right=max(left+1,min(bitmap.getWidth(),int(r.right*factor))); bottom=max(top+1,min(bitmap.getHeight(),int(r.bottom*factor)))
-                thumb=jclass("android.graphics.Bitmap").createBitmap(bitmap,left,top,right-left,bottom-top)
-                preview.setImageBitmap(thumb)
-            except Exception: pass
-        old_touch = touch
-        def touch_with_preview(_p,view,event):
-            consumed=old_touch(_p,view,event)
-            try:
-                if int(event.getActionMasked()) in (0,1,2): update_preview()
-            except Exception: pass
-            return consumed
+                r = rect_state["rect"]
+                factor = float(getattr(self, "_ai_capture_scale", 1.0))
+                left = max(0, min(bitmap.getWidth() - 1, int(r.left * factor)))
+                top = max(0, min(bitmap.getHeight() - 1, int(r.top * factor)))
+                right = max(left + 1, min(bitmap.getWidth(), int(r.right * factor)))
+                bottom = max(top + 1, min(bitmap.getHeight(), int(r.bottom * factor)))
+                preview.setImageBitmap(Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top))
+            except Exception:
+                pass
         class LassoPreviewTouchListener(dynamic_proxy(OnTouchListener)):
             def onTouch(self_cb, view, event):
-                return touch_with_preview(None, view, event)
-        lasso.setOnTouchListener(LassoPreviewTouchListener()); update_preview()
-        cancel=TextView(activity); cancel.setText("✕"); cancel.setTextSize(22); cancel.setTextColor(Color.WHITE); cancel.setGravity(17); cancel.setBackgroundColor(_i32(0x66303038)); cancel.setOnClickListener(self._ai_click_listener(lambda:self._ai_close_sheet(activity,overlay))); lp=FrameLayout.LayoutParams(int(48*density),int(48*density),Gravity.TOP|Gravity.RIGHT); overlay.addView(cancel,lp); decor.addView(overlay,FrameLayout.LayoutParams(-1,-1)); self._ai_overlay=overlay
+                consumed = touch(view, event)
+                try:
+                    if int(event.getActionMasked()) in (MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP):
+                        update_preview()
+                except Exception:
+                    pass
+                return consumed
+        lasso.setOnTouchListener(LassoPreviewTouchListener())
+        update_preview()
+        cancel = TextView(activity)
+        cancel.setText("✕")
+        cancel.setTextSize(22)
+        cancel.setTextColor(Color.WHITE)
+        cancel.setGravity(17)
+        cancel.setBackgroundColor(_i32(0x66303038))
+        cancel.setOnClickListener(self._ai_click_listener(lambda: self._ai_close_sheet(activity, overlay)))
+        lp = FrameLayout.LayoutParams(int(48 * density), int(48 * density), Gravity.TOP | Gravity.RIGHT)
+        overlay.addView(cancel, lp)
+        decor.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        self._ai_overlay = overlay
 
     def _ai_finish_lasso(self, activity, bitmap, overlay, rect, scale):
         try:
