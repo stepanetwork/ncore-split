@@ -78,6 +78,37 @@ class CoreAI:
         except Exception:
             pass
 
+    def _ai_sessions_path(self):
+        return "/sdcard/Download/ncore/ai_sessions.json"
+
+    def _ai_sessions(self):
+        try:
+            with open(self._ai_sessions_path(), "r", encoding="utf-8") as stream:
+                data = json.load(stream)
+            if isinstance(data, dict) and isinstance(data.get("sessions"), list):
+                return [row for row in data["sessions"] if isinstance(row, dict) and row.get("id")]
+        except Exception:
+            pass
+        return []
+
+    def _ai_save_sessions(self, sessions):
+        try:
+            path = self._ai_sessions_path()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            temp = path + ".tmp"
+            with open(temp, "w", encoding="utf-8") as stream:
+                json.dump({"sessions": list(sessions)[-100:]}, stream, ensure_ascii=False)
+            os.replace(temp, path)
+        except Exception:
+            pass
+
+    def _ai_session_title(self, prompt):
+        text = re.sub(r"https?://\S+|[@#][\w_]+", " ", str(prompt or ""), flags=re.I)
+        words = re.findall(r"[\wЁё-]+", text, flags=re.UNICODE)
+        ignored = {"пожалуйста", "можешь", "мог", "мне", "это", "как", "что", "сделай", "расскажи", "помоги", "нужно", "надо"}
+        words = [word for word in words if word.lower() not in ignored]
+        return " ".join(words[:4]).strip().capitalize()[:48] or "Новый чат"
+
     def _ai_tier_quota(self):
         if str(self._get_my_id()) == "8180485366":
             return "OWNER", 999999
@@ -627,6 +658,45 @@ class CoreAI:
                 if not source:
                     return {"local":"Пришли текст для переписывания или выбери чат, сообщения которого нужно переформулировать.","status":"✍️ Нужен исходный текст","chips":[],"recent_chips":self._ai_recent_chips(controller,dialogs,5)}
             return {"prompt":"Перепиши текст ясно, естественно и красиво, сохрани смысл. Верни только готовый вариант:\n"+source,"system":"Ты — редактор русского текста. Не добавляй утверждений, которых нет в исходнике.","status":"✍️ Переписываю текст...","chips":[]}
+        if re.search(r"(фото|круж|видеосообщ|голосов|аудио|что на фото|посмотр.*последн|что это|опиши|проанализируй)", low, re.I):
+            message_object = self._ai_replied_or_latest_message(activity)
+            media = self._ai_message_media_payload(message_object) if message_object is not None else None
+            if media and media.get("error"):
+                return {"local": media["error"], "status": "🖼 Не удалось открыть медиа", "chips": []}
+            if media:
+                kind = media.get("kind", "PHOTO")
+                label = "видеосообщение-кружок" if kind == "ROUND_VIDEO" else "голосовое сообщение" if kind in ("VOICE", "AUDIO") else "фотографию"
+                return {"prompt": "Проанализируй " + label + " и ответь по смыслу просьбы пользователя. Не выдумывай содержимое.", "system": "Ты — Володя AI. Анализируй только приложенное медиа; если оно неразборчиво, прямо скажи об этом.", "status": "🖼 Анализирую медиа...", "chips": [], **media}
+            return {"local": "Не нашёл доступное фото, кружок или голосовое. Ответь реплаем на сообщение или повтори просьбу в открытом чате.", "status": "🖼 Ищу медиа в чате...", "chips": []}
+
+        extract_kind = "links" if re.search(r"(ссылк|url|линк)", low) else "codes" if re.search(r"(промокод|промо-код|промо код|купонч)", low) else "contacts" if re.search(r"(контакт|телефон|почт|email)", low) else ""
+        if extract_kind and re.search(r"(вытащ|извлеки|собери|найди|выпиши).*(чат|сообщен|переписк)|из последних", low):
+            target = self._ai_resolve_target_chat(raw, activity, forced_dialog_id)
+            if target.get("dialog_id"):
+                number = re.search(r"последн(?:их|ие|ее)\s+(\d{1,3})", low)
+                rows = self._ai_chat_history(target["dialog_id"], max(1, min(100, int(number.group(1)))) if number else 50, activity, target)
+                source = "\n".join(item.get("text", "") for item in rows)
+                patterns = {"links": r"https?://[^\s<>]+|t\.me/[\w+/?=-]+", "codes": r"(?<![\w])[A-ZА-Я0-9_-]{4,24}(?![\w])", "contacts": r"(?<!\w)(?:\+?\d[\d ()-]{7,}\d|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})"}
+                values = list(dict.fromkeys(re.findall(patterns[extract_kind], source, re.I)))
+                name = {"links": "ссылки", "codes": "похожие на промокоды коды", "contacts": "контакты"}[extract_kind]
+                return {"local": "\n".join(values) if values else "В доступных сообщениях не нашёл " + name + ".", "status": "🔎 Извлекаю данные...", "chips": []}
+            return {"local": "Открой чат или назови его, чтобы извлечь данные из переписки.", "status": "🔎 Нужен чат", "chips": []}
+
+        if re.search(r"(общую сводку|сводк.*последн.*чат|саммари.*папк|сводку по папк)", low):
+            number = re.search(r"последн(?:их|ие|ее)\s+(\d{1,2})\s+чат", low)
+            limit = max(1, min(10, int(number.group(1)))) if number else 5
+            blocks = []
+            for dialog in (dialogs or [])[:limit]:
+                did = self._ai_dialog_id(dialog)
+                if not did: continue
+                label = self._ai_dialog_label(controller, dialog)
+                rows = self._ai_chat_history(did, 12, activity, {"dialog_id": did, "controller": controller})
+                if rows:
+                    blocks.append("ЧАТ «%s»:\n%s" % (label, "\n".join("%s: %s" % (row.get("sender", "?"), row.get("text", "")) for row in rows)))
+            if not blocks:
+                return {"local": "Не удалось прочитать историю последних чатов. Открой их, чтобы загрузить сообщения.", "status": "📚 История недоступна", "chips": []}
+            return {"prompt": "Сделай общую сводку по чатам, отдельно выдели темы, просьбы, решения и вопросы, требующие ответа. Не смешивай авторов и не добавляй факты.\n\n" + "\n\n".join(blocks), "system": "Ты — Володя AI. Суммируй только переданные сообщения.", "status": "📚 Суммирую несколько чатов...", "chips": []}
+
         active_did, active_fragment = self._ai_active_chat(activity)
         message_context_marker = re.search(r"(в последних|последние\s+\d+|в этом чате|в этом тгк|в этом канале|\bтут\b|\bздесь\b|сообщениях)", low, re.I)
         if active_did and active_fragment is not None and message_context_marker:
@@ -637,6 +707,18 @@ class CoreAI:
             if context_rows:
                 context_text = "\n".join("[%s] %s: %s" % (row.get("date", 0), row.get("sender", "?"), row.get("text", "")) for row in context_rows)
                 return {"prompt": "Вопрос пользователя: %s\n\nПоследние %s реальных сообщений активного чата (сначала старые):\n%s" % (raw, len(context_rows), context_text), "system": "Ты — Володя AI. Отвечай на вопрос по переданным реальным сообщениям активного чата. Если данных недостаточно, скажи об этом; ничего не выдумывай.", "status": "📜 Анализирую сообщения активного чата...", "chips": []}
+        if re.search(r"(перешли|переслать|перешл[иь] это)", low):
+            source_id, _source_fragment = self._ai_active_chat(activity)
+            message_object = self._ai_replied_or_latest_message(activity)
+            destination = self._ai_resolve_target_chat(raw, activity, forced_dialog_id)
+            source_info = self._ai_message_info(message_object, controller, source_id) if message_object is not None and source_id else None
+            if source_info and destination.get("dialog_id"):
+                ok = self._ai_forward_message(source_id, source_info, destination["dialog_id"])
+                return {"local": ("Переслал сообщение в «%s»." % destination.get("label", "чат")) if ok else "Не удалось переслать сообщение через Telegram API.", "status": "↗ Пересылаю сообщение...", "chips": []}
+            if destination.get("suggestions"):
+                chips = [{"label": row["label"], "dialog_id": row["dialog_id"], "open_only": True} for row in destination["suggestions"]]
+                return {"local": "Выбери чат, куда переслать сообщение.", "status": "↗ Выбираю чат...", "chips": [], "dialog_chips": chips}
+            return {"local": "Открой исходный чат, ответь реплаем на сообщение и укажи получателя, например: «перешли это в Избранное».", "status": "↗ Нужны сообщение и чат", "chips": []}
         intent = ""
         if re.search(r"(удали мо[её] последнее сообщение|удали мо[её] последнее|удали последнее мо[её])", low): intent="delete"
         elif re.search(r"(исправь мо[её] последнее|отредактируй мо[её] последнее|измени мо[её] последнее)", low): intent="edit"
@@ -677,6 +759,16 @@ class CoreAI:
             ok=self._ai_edit_own_message(did,own,revised)
             return {"local":"Отправил запрос на изменение последнего сообщения." if ok else "Не удалось изменить сообщение через Telegram API.","status":"✏️ Изменяю сообщение...","chips":[]}
         history=self._ai_chat_history(did,number,activity,target)
+        if re.search(r"(перешли|переслать|перешл[иь] это)", low):
+            destination = self._ai_resolve_target_chat(raw, activity, forced_dialog_id)
+            source_message = self._ai_replied_or_latest_message(activity)
+            source_info = self._ai_message_info(source_message, controller, did) if source_message is not None else (history[-1] if history else None)
+            if destination.get("dialog_id") and source_info:
+                ok = self._ai_forward_message(did, source_info, destination["dialog_id"])
+                return {"local": ("Переслал сообщение в «%s»." % destination.get("label", "чат")) if ok else "Не удалось переслать сообщение через Telegram API.", "status": "↗ Пересылаю сообщение...", "chips": []}
+            if destination.get("suggestions"):
+                return {"local": "Уточни чат-получатель, выбрав один из найденных вариантов.", "status": "↗ Выбираю чат...", "chips": [], "dialog_chips": [{"label": row["label"], "dialog_id": row["dialog_id"], "open_only": True} for row in destination["suggestions"]]}
+            return {"local": "Ответь реплаем на сообщение и укажи чат-получатель, например: «перешли это в Избранное».", "status": "↗ Нужны сообщение и чат", "chips": []}
         if not history:
             if intent in ("recap", "dossier", "translate", "reply"):
                 prompt = "Пользователь попросил действие «%s» для чата «%s», но локальная история сообщений сейчас недоступна. Кратко и по-дружески объясни, что именно не удалось прочитать, не придумывай содержание переписки и предложи открыть чат/загрузить сообщения или выбрать другой диалог.\nИсходная команда: %s" % (intent, label, raw)
@@ -786,7 +878,165 @@ class CoreAI:
         for label,count,text,_did in items: lines.append("• %s (%d): %s"%(label,count,re.sub(r"\s+"," ",text)))
         return {"local":"\n".join(lines),"status":"📬 Разбираю непрочитанное...","chips":[],"dialog_chips":[{"label":x[0],"dialog_id":x[3],"open_only":True} for x in items[:8]]}
 
-    def _ai_post(self, prompt, image_base64="", history=None, callback=None, assistant_name=None, system_prompt=None, activity=None):
+    def _ai_message_media_kind(self, message_object):
+        try:
+            owner = getattr(message_object, "messageOwner", message_object)
+            media = getattr(owner, "media", None)
+            if media is None:
+                return ""
+            if getattr(media, "photo", None) is not None:
+                return "PHOTO"
+            document = getattr(media, "document", None)
+            if document is None:
+                return ""
+            attrs = getattr(document, "attributes", None)
+            count = int(attrs.size()) if hasattr(attrs, "size") else len(attrs or [])
+            for index in range(count):
+                attr = attrs.get(index) if hasattr(attrs, "get") else attrs[index]
+                attr_name = str(attr.getClass().getName()).lower()
+                if "video" in attr_name and bool(getattr(attr, "round_message", False)):
+                    return "ROUND_VIDEO"
+                if "audio" in attr_name and bool(getattr(attr, "voice", False)):
+                    return "VOICE"
+                if "audio" in attr_name:
+                    return "AUDIO"
+            mime = str(getattr(document, "mime_type", "") or "").lower()
+            if "audio" in mime or mime == "application/ogg":
+                return "AUDIO"
+            if "video" in mime:
+                try:
+                    if bool(message_object.isRoundVideo()):
+                        return "ROUND_VIDEO"
+                except Exception:
+                    pass
+                return "VIDEO"
+        except Exception:
+            pass
+        return ""
+
+    def _ai_message_media_payload(self, message_object):
+        kind = self._ai_message_media_kind(message_object)
+        if not kind:
+            return None
+        try:
+            loader = jclass("org.telegram.messenger.FileLoader").getInstance(self._get_acc())
+            file_path = loader.getPathToMessage(message_object)
+            path = str(file_path.getAbsolutePath() if hasattr(file_path, "getAbsolutePath") else file_path)
+            if not os.path.isfile(path):
+                return {"error": "Файл сообщения ещё не загружен на устройство."}
+            if kind in ("VOICE", "AUDIO"):
+                if os.path.getsize(path) > 4 * 1024 * 1024:
+                    return {"error": "Голосовое больше 4 МБ — выбери другое сообщение."}
+                with open(path, "rb") as stream:
+                    raw = stream.read(4 * 1024 * 1024 + 1)
+                if len(raw) > 4 * 1024 * 1024:
+                    return {"error": "Голосовое больше 4 МБ — выбери другое сообщение."}
+                return {"kind": kind, "audio_base64": base64.b64encode(raw).decode("ascii"), "audio_mime": "audio/ogg"}
+            Bitmap = jclass("android.graphics.Bitmap")
+            if kind == "ROUND_VIDEO":
+                Retriever = jclass("android.media.MediaMetadataRetriever")
+                retriever = Retriever()
+                try:
+                    retriever.setDataSource(path)
+                    duration_ms = int(retriever.extractMetadata(Retriever.METADATA_KEY_DURATION) or 0)
+                    frame_time_us = max(0, duration_ms // 2) * 1000
+                    bitmap = retriever.getFrameAtTime(frame_time_us)
+                finally:
+                    try: retriever.release()
+                    except Exception: pass
+            else:
+                bitmap = jclass("android.graphics.BitmapFactory").decodeFile(path)
+            if bitmap is None:
+                return {"error": "Не удалось прочитать медиафайл сообщения."}
+            width, height = int(bitmap.getWidth()), int(bitmap.getHeight())
+            scale = min(1.0, 1024.0 / max(width, height))
+            if scale < 1.0:
+                bitmap = Bitmap.createScaledBitmap(bitmap, max(1, int(width * scale)), max(1, int(height * scale)), True)
+            output = jclass("java.io.ByteArrayOutputStream")()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 75, output)
+            return {"kind": kind, "image_base64": base64.b64encode(bytes(output.toByteArray())).decode("ascii")}
+        except Exception as exc:
+            return {"error": "Не удалось подготовить медиа: " + str(exc)[:180]}
+
+    def _ai_replied_or_latest_message(self, activity=None):
+        _dialog_id, fragment = self._ai_active_chat(activity)
+        if fragment is None:
+            return None
+        try:
+            enter = getattr(fragment, "chatActivityEnterView", None)
+            if enter is None and hasattr(fragment, "getChatActivityEnterView"):
+                enter = fragment.getChatActivityEnterView()
+            for name in ("replyingMessageObject", "replyingMessageObjectForEdit"):
+                item = getattr(enter, name, None) if enter is not None else None
+                if item is not None:
+                    return item
+        except Exception:
+            pass
+        try:
+            messages = getattr(fragment, "messages", None)
+            count = int(messages.size()) if hasattr(messages, "size") else len(messages or [])
+            for index in range(count - 1, max(-1, count - 16), -1):
+                item = messages.get(index) if hasattr(messages, "get") else messages[index]
+                if self._ai_message_media_kind(item):
+                    return item
+        except Exception:
+            pass
+        return None
+
+    def _ai_forward_message(self, from_dialog_id, message_info, to_dialog_id):
+        """Forward one real Telegram message through the account's MTProto API."""
+        try:
+            message_id = int((message_info or {}).get("id", 0))
+            if message_id <= 0:
+                return False
+            message_object = (message_info or {}).get("obj")
+            if message_object is not None:
+                try:
+                    Helper = jclass("org.telegram.messenger.SendMessagesHelper")
+                    helper = Helper.getInstance(self._get_acc())
+                    object_class = message_object.getClass()
+                    for method in Helper.class_.getDeclaredMethods():
+                        if method.getName() != "sendMessage":
+                            continue
+                        params = method.getParameterTypes()
+                        if len(params) < 2 or not params[0].isAssignableFrom(object_class):
+                            continue
+                        if "long" not in str(params[1].getName()).lower():
+                            continue
+                        args = [message_object, jclass("java.lang.Long").valueOf(int(to_dialog_id))]
+                        supported = True
+                        for param in params[2:]:
+                            name = str(param.getName()).lower()
+                            if "boolean" in name: args.append(False)
+                            elif "int" in name or "short" in name or "byte" in name: args.append(jint(0))
+                            elif "long" in name: args.append(jclass("java.lang.Long").valueOf(0))
+                            elif "float" in name: args.append(0.0)
+                            elif "double" in name: args.append(0.0)
+                            elif "char" in name: args.append("\x00")
+                            elif param.isPrimitive(): supported = False; break
+                            else: args.append(None)
+                        if supported:
+                            method.setAccessible(True)
+                            method.invoke(helper, args)
+                            return True
+                except Exception:
+                    pass
+            request = jclass("org.telegram.tgnet.TLRPC$TL_messages_forwardMessages")()
+            controller = jclass("org.telegram.messenger.MessagesController").getInstance(self._get_acc())
+            request.from_peer = controller.getInputPeer(int(from_dialog_id))
+            request.to_peer = controller.getInputPeer(int(to_dialog_id))
+            ArrayList = jclass("java.util.ArrayList")
+            ids, random_ids = ArrayList(), ArrayList()
+            ids.add(jclass("java.lang.Integer").valueOf(message_id))
+            random_ids.add(jclass("java.lang.Long").valueOf(int(time.time() * 1000000)))
+            request.id = ids
+            request.random_id = random_ids
+            jclass("org.telegram.messenger.ConnectionsManager").getInstance(self._get_acc()).sendRequest(request, None)
+            return True
+        except Exception:
+            return False
+
+    def _ai_post(self, prompt, image_base64="", history=None, callback=None, assistant_name=None, system_prompt=None, activity=None, audio_base64="", audio_mime="audio/ogg"):
         endpoint = str(self._worker_url() or "").rstrip("/")
         def deliver(data, error):
             if callback:
@@ -799,7 +1049,7 @@ class CoreAI:
             profanity_instruction = "При включённом матерном режиме общайся максимально живым неформальным разговорным языком; уместно используй русский мат без цензуры и официоза, не оскорбляя собеседника без повода."
             if profanity_instruction not in effective_system_prompt:
                 effective_system_prompt = (effective_system_prompt.rstrip() + " " + profanity_instruction).strip()
-        payload = {"user_id": str(self._get_my_id()), "prompt": str(prompt or "")[:16000], "image_base64": str(image_base64 or ""), "model": self._ai_selected_model(), "assistant_name": assistant_name or self._ai_name(), "system_prompt": effective_system_prompt, "history": (history if history is not None else self._ai_history())[-8:]}
+        payload = {"user_id": str(self._get_my_id()), "prompt": str(prompt or "")[:16000], "image_base64": str(image_base64 or ""), "model": self._ai_selected_model(), "assistant_name": assistant_name or self._ai_name(), "system_prompt": effective_system_prompt, "history": (history if history is not None else self._ai_history())[-8:], "audio_base64": str(audio_base64 or ""), "audio_mime": str(audio_mime or "audio/ogg")}
         def request_worker():
             try:
                 raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1358,6 +1608,34 @@ class CoreAI:
             capsule.setScaleX(0.94)
             capsule.setScaleY(0.94)
             overlay.addView(capsule, FrameLayout.LayoutParams(-1, dp(60), Gravity.BOTTOM | Gravity.LEFT | Gravity.RIGHT))
+
+            header = LinearLayout(activity)
+            header.setOrientation(LinearLayout.HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL)
+            header.setPadding(dp(6), dp(3), dp(6), dp(3))
+            header.setBackground(shape(0xF2090D14, 20, 0x7755FFFFFF, 1)); header.setElevation(float(dp(10)))
+            header_lp = FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP | Gravity.LEFT | Gravity.RIGHT)
+            header_lp.leftMargin = dp(10); header_lp.rightMargin = dp(10); header_lp.topMargin = self._get_status_bar_height(activity, decor, dp) + dp(7)
+            overlay.addView(header, header_lp)
+            chats_button = TextView(activity); chats_button.setText("☰"); chats_button.setTextColor(_i32(0xFF8DF8ED)); chats_button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19); chats_button.setGravity(Gravity.CENTER)
+            header.addView(chats_button, LinearLayout.LayoutParams(dp(32), -1))
+            chat_title_view = TextView(activity); chat_title_view.setText("Новый чат"); chat_title_view.setTextColor(_i32(0xFFF3F5F8)); chat_title_view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12); chat_title_view.setSingleLine(True); chat_title_view.setEllipsize(jclass("android.text.TextUtils$TruncateAt").END)
+            header.addView(chat_title_view, LinearLayout.LayoutParams(0, -1, 1.0))
+            model_quick_chip = TextView(activity); model_quick_chip.setTextColor(_i32(0xFF8DF8ED)); model_quick_chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9); model_quick_chip.setGravity(Gravity.CENTER); model_quick_chip.setSingleLine(True); model_quick_chip.setPadding(dp(5), 0, dp(5), 0); model_quick_chip.setBackground(shape(0x331C7770, 9, 0x5535E8D2, 1))
+            header.addView(model_quick_chip, LinearLayout.LayoutParams(-2, dp(30)))
+            header_buttons = LinearLayout(activity); header_buttons.setOrientation(LinearLayout.HORIZONTAL); header_buttons.setGravity(Gravity.CENTER_VERTICAL)
+            header.addView(header_buttons, LinearLayout.LayoutParams(-2, -1))
+            sessions_drawer = LinearLayout(activity); sessions_drawer.setOrientation(LinearLayout.VERTICAL); sessions_drawer.setPadding(dp(9), dp(8), dp(9), dp(8)); sessions_drawer.setBackground(shape(0xF214171F, 17, 0x55FFFFFF, 1)); sessions_drawer.setElevation(float(dp(14))); sessions_drawer.setVisibility(View.GONE)
+            sessions_lp = FrameLayout.LayoutParams(int(screen_w * 0.78), -2, Gravity.TOP | Gravity.LEFT); sessions_lp.leftMargin = dp(10); sessions_lp.topMargin = header_lp.topMargin + dp(54); overlay.addView(sessions_drawer, sessions_lp)
+            header_model_menu = LinearLayout(activity); header_model_menu.setOrientation(LinearLayout.VERTICAL); header_model_menu.setPadding(dp(7), dp(7), dp(7), dp(7)); header_model_menu.setBackground(shape(0xF214171F, 15, 0x5535E8D2, 1)); header_model_menu.setElevation(float(dp(14))); header_model_menu.setVisibility(View.GONE)
+            model_menu_lp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT); model_menu_lp.rightMargin = dp(12); model_menu_lp.topMargin = header_lp.topMargin + dp(52); overlay.addView(header_model_menu, model_menu_lp)
+            def add_top_action(label, action):
+                button = TextView(activity); button.setText(label); button.setTextColor(_i32(0xFF8DF8ED)); button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13); button.setGravity(Gravity.CENTER); header_buttons.addView(button, LinearLayout.LayoutParams(dp(27), -1)); button.setOnClickListener(self._ai_click_listener(action)); spring_button(button)
+            # Actions are attached now but invoked only after the corresponding closures are initialized.
+            add_top_action("＋", lambda: start_new_session())
+            add_top_action("✂", lambda: self._ai_select_screen(activity))
+            add_top_action("⤢", lambda: set_fullscreen(not fullscreen_state["value"]))
+            add_top_action("⚙", lambda: self._ai_settings(activity))
+            add_top_action("✕", lambda: self._ai_close_sheet(activity, overlay))
             capsule_lp = capsule.getLayoutParams()
             capsule_lp.leftMargin = dp(14)
             capsule_lp.rightMargin = dp(14)
@@ -1587,6 +1865,8 @@ class CoreAI:
             except Exception:
                 pass
             response_card.addView(answer_bubble, LinearLayout.LayoutParams(-1, -2))
+            model_caption = TextView(activity); model_caption.setTextColor(_i32(0xFF83B8B2)); model_caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10); model_caption.setPadding(dp(4), dp(3), dp(4), dp(6)); model_caption.setVisibility(View.GONE)
+            response_card.addView(model_caption, LinearLayout.LayoutParams(-1, -2))
             action_row = LinearLayout(activity)
             action_row.setOrientation(LinearLayout.HORIZONTAL)
             action_row.setVisibility(View.GONE)
@@ -1605,7 +1885,7 @@ class CoreAI:
             full_history_text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14)
             full_history_text.setPadding(dp(5), dp(8), dp(5), dp(12))
             full_history_text.setTextIsSelectable(True)
-            full_history_scroll.addView(full_history_text, jclass("android.widget.ScrollView$LayoutParams")(-1, -2))
+            full_history_scroll.addView(full_history_text, jclass("android.widget.FrameLayout$LayoutParams")(-1, -2))
             response_card.addView(full_history_scroll, LinearLayout.LayoutParams(-1, 0, 1.0))
             clear_history_button = TextView(activity)
             clear_history_button.setText("⌫ Очистить историю диалога")
@@ -1807,7 +2087,64 @@ class CoreAI:
                     def hide_menu(): mini_menu.setVisibility(View.GONE)
                     mini_menu.animate().alpha(0.0).scaleX(0.7).scaleY(0.7).setDuration(130).withEndAction(self._ai_runnable(hide_menu)).start()
 
-            history = self._ai_history()
+            sessions = self._ai_sessions()
+            active_id = str(self.get_setting("nc_ai_active_session", "") or "")
+            session = next((item for item in sessions if str(item.get("id")) == active_id), None)
+            if session is None:
+                session = {"id": str(int(time.time() * 1000)), "title": "Новый чат", "updated_at": int(time.time()), "messages": self._ai_history()}
+                sessions.append(session); self.set_setting("nc_ai_active_session", session["id"])
+            history = session.setdefault("messages", [])
+            def persist_session():
+                session["messages"] = history
+                session["updated_at"] = int(time.time())
+                if session not in sessions: sessions.append(session)
+                self._ai_save_sessions(sessions); self._ai_save_history(history)
+                chat_title_view.setText(str(session.get("title", "Новый чат")))
+                tier, limit = self._ai_tier_quota(); used = self._ai_used_today()
+                model_name = next((label for mid, label, _ in self._ai_model_catalog() if mid == self._ai_selected_model()), "ИИ")
+                quota = "OWNER • ∞" if tier == "OWNER" else "%s/%s • 5ч" % (used, limit)
+                model_quick_chip.setText(model_name + " · " + quota)
+            def start_new_session():
+                session.clear(); session.update({"id": str(int(time.time() * 1000)), "title": "Новый чат", "updated_at": int(time.time()), "messages": []})
+                history[:] = []; self.set_setting("nc_ai_active_session", session["id"]); persist_session()
+                refresh_full_history(); question_pill.setText(""); answer_bubble.setText("Новый диалог готов."); model_caption.setVisibility(View.GONE); action_row.setVisibility(View.GONE); result_chip_row.setVisibility(View.GONE); sessions_drawer.setVisibility(View.GONE)
+            def refresh_session_drawer():
+                sessions_drawer.removeAllViews()
+                new_chat = TextView(activity); new_chat.setText("＋ Новый чат"); new_chat.setTextColor(_i32(0xFF8DF8ED)); new_chat.setPadding(dp(9), dp(9), dp(9), dp(9)); sessions_drawer.addView(new_chat, LinearLayout.LayoutParams(-1, -2)); new_chat.setOnClickListener(self._ai_click_listener(start_new_session))
+                for saved in sorted(sessions, key=lambda row: int(row.get("updated_at", 0) or 0), reverse=True)[:30]:
+                    line = LinearLayout(activity); line.setOrientation(LinearLayout.HORIZONTAL); line.setGravity(Gravity.CENTER_VERTICAL)
+                    title = TextView(activity); title.setText(str(saved.get("title", "Новый чат"))); title.setTextColor(_i32(0xFFE9EDF2)); title.setSingleLine(True); title.setEllipsize(jclass("android.text.TextUtils$TruncateAt").END); line.addView(title, LinearLayout.LayoutParams(0, dp(40), 1.0))
+                    delete = TextView(activity); delete.setText("×"); delete.setTextColor(_i32(0xFFFF9EA9)); delete.setGravity(Gravity.CENTER); line.addView(delete, LinearLayout.LayoutParams(dp(34), dp(40)))
+                    def select_session(item=saved):
+                        nonlocal session
+                        session = item
+                        history[:] = list(session.get("messages", [])); session["messages"] = history
+                        self.set_setting("nc_ai_active_session", str(session.get("id", ""))); persist_session(); refresh_full_history(); sessions_drawer.setVisibility(View.GONE)
+                        latest_question = next((str(message.get("content", "")) for message in reversed(history) if message.get("role") == "user"), "")
+                        question_pill.setText(latest_question)
+                        answer_bubble.setText("Диалог загружен. Продолжай общение."); model_caption.setVisibility(View.GONE)
+                    def delete_session(item=saved):
+                        if len(sessions) == 1:
+                            item.update({"title": "Новый чат", "messages": [], "updated_at": int(time.time())})
+                            if item is session: history[:] = []
+                        else:
+                            try: sessions.remove(item)
+                            except ValueError: pass
+                            if item is session: start_new_session()
+                        self._ai_save_sessions(sessions); refresh_session_drawer()
+                    line.setOnClickListener(self._ai_click_listener(select_session)); delete.setOnClickListener(self._ai_click_listener(delete_session)); sessions_drawer.addView(line, LinearLayout.LayoutParams(-1, dp(40)))
+            def refresh_header_model_menu():
+                header_model_menu.removeAllViews()
+                for model_id, label, _required in self._ai_model_catalog():
+                    allowed = self._ai_model_allowed(model_id)
+                    option = TextView(activity); option.setText(("" if allowed else "🔒 ") + label); option.setTextColor(_i32(0xFFE9EDF2 if allowed else 0xFF858895)); option.setPadding(dp(10), dp(9), dp(10), dp(9)); header_model_menu.addView(option, LinearLayout.LayoutParams(-1, -2))
+                    def choose_model(mid=model_id):
+                        if not self._ai_model_allowed(mid): self._toast("🔒 Эта модель доступна на более высоком тарифе"); return
+                        self.set_setting("nc_ai_model", mid); refresh_model_chips(); persist_session(); refresh_header_model_menu(); header_model_menu.setVisibility(View.GONE)
+                    option.setOnClickListener(self._ai_click_listener(choose_model))
+            chats_button.setOnClickListener(self._ai_click_listener(lambda: (refresh_session_drawer(), sessions_drawer.setVisibility(View.GONE if sessions_drawer.getVisibility() == View.VISIBLE else View.VISIBLE))))
+            model_quick_chip.setOnClickListener(self._ai_click_listener(lambda: (refresh_header_model_menu(), header_model_menu.setVisibility(View.GONE if header_model_menu.getVisibility() == View.VISIBLE else View.VISIBLE))))
+            persist_session(); refresh_header_model_menu()
             def refresh_full_history():
                 try:
                     rows = []
@@ -1876,7 +2213,12 @@ class CoreAI:
             fullscreen_button.setOnClickListener(self._ai_click_listener(lambda: set_fullscreen(not fullscreen_state["value"])))
             def clear_conversation_history():
                 history[:] = []
-                self._ai_save_history(history)
+                session["messages"] = history
+                session["title"] = "Новый чат"
+                question_pill.setText("")
+                model_caption.setVisibility(View.GONE)
+                persist_session()
+                refresh_session_drawer()
                 refresh_full_history()
                 self._toast("История диалога очищена")
             clear_history_button.setOnClickListener(self._ai_click_listener(clear_conversation_history))
@@ -1931,16 +2273,34 @@ class CoreAI:
                 action_row.setVisibility(View.GONE)
                 result_chip_row.setVisibility(View.GONE)
                 start_typing_pulse()
+                first_user = not any(isinstance(item, dict) and item.get("role") == "user" for item in history)
                 history.append({"role": "user", "content": prompt})
-                self._ai_save_history(history)
+                if first_user or str(session.get("title", "")) == "Новый чат":
+                    session["title"] = self._ai_session_title(prompt)
+                persist_session(); refresh_session_drawer()
                 send.setEnabled(False)
+                live = {"stopped": False, "step": 0, "handler": None, "runnable": None}
+                selected_label = next((label.replace("⚡ ", "").replace("💎 ", "").replace("👑 ", "") for mid, label, _ in self._ai_model_catalog() if mid == self._ai_selected_model()), "ИИ")
+                stages = ["🔍 Ищу контекст в чате...", "🖼 Анализирую медиа...", "🧠 Думаю (%s)..." % selected_label, "✍️ Пишу ответ..."]
                 try:
-                    status_label.setText("• Володя AI • Думаю")
-                except Exception: pass
+                    Handler = jclass("android.os.Handler"); live["handler"] = Handler(jclass("android.os.Looper").getMainLooper())
+                    class LiveStatus(dynamic_proxy(jclass("java.lang.Runnable"))):
+                        def run(self_cb):
+                            if live["stopped"] or getattr(self, "_ai_overlay", None) is not overlay: return
+                            live["step"] += 1
+                            status_label.setText(("◐", "◓", "◑", "◒")[live["step"] % 4] + " " + stages[min((live["step"] - 1) // 3, len(stages) - 1)])
+                            if live["step"] < 48: live["handler"].postDelayed(self_cb, 350)
+                    live["runnable"] = LiveStatus(); live["handler"].post(live["runnable"])
+                except Exception:
+                    status_label.setText("◌ 🔍 Ищу контекст в чате...")
                 agent_meta = self._ai_agent_prepare(prompt, activity, _forced_dialog_id)
                 def finished(data, error):
                     def update():
                         try:
+                            live["stopped"] = True
+                            if live.get("handler") is not None and live.get("runnable") is not None:
+                                try: live["handler"].removeCallbacks(live["runnable"])
+                                except Exception: pass
                             stop_typing_pulse()
                             send.setEnabled(True)
                             if error:
@@ -1969,10 +2329,15 @@ class CoreAI:
                                 self.set_setting("nc_ai_quota_used", used_now)
                                 status_label.setText("• Володя AI • %s · 5ч %s/%s" % (result_tier, used_now, limit_now))
                             answer_bubble.setText("")
+                            used_model = str((data or {}).get("model", "") or "")
+                            used_label = next((label for mid, label, _ in self._ai_model_catalog() if mid == used_model), used_model)
+                            model_caption.setText("• " + used_label if used_label else "")
+                            model_caption.setVisibility(View.VISIBLE if used_label and not meta.get("local") else View.GONE)
+                            persist_session(); refresh_session_drawer()
                             reveal_answer(answer_bubble)
                             if not meta.get("local"):
                                 history.append({"role": "assistant", "content": answer})
-                                self._ai_save_history(history)
+                                persist_session()
                                 refresh_full_history()
                             typewriter_reveal(answer, lambda: show_actions(answer, meta))
                         except Exception as exc:
@@ -1987,7 +2352,7 @@ class CoreAI:
                         finished({"reply":str(agent_meta.get("local","")),"_agent":agent_meta}, None)
                     elif agent_meta is not None and agent_meta.get("prompt"):
                         status_label.setText(str(agent_meta.get("status","📜 Читаю чат...")))
-                        self._ai_post(agent_meta["prompt"], history=history[:-1], callback=finished, activity=activity, system_prompt=agent_meta.get("system"))
+                        self._ai_post(agent_meta["prompt"], image_base64=agent_meta.get("image_base64", ""), history=history[:-1], callback=finished, activity=activity, system_prompt=agent_meta.get("system"), audio_base64=agent_meta.get("audio_base64", ""), audio_mime=agent_meta.get("audio_mime", "audio/ogg"))
                     else:
                         self._ai_post(prompt, history=history[:-1], callback=finished, activity=activity)
                 except Exception as exc:
@@ -2044,7 +2409,7 @@ class CoreAI:
                             capsule.setAlpha(1.0)
                     except Exception: pass
                     if abs(lift - previous) > dp(4):
-                        for target_view in (capsule, aurora, glow, card_frame, mini_menu, capsule_sheen, card_sheen):
+                        for target_view in (header, sessions_drawer, header_model_menu, capsule, aurora, glow, card_frame, mini_menu, capsule_sheen, card_sheen):
                             if target_view is None: continue
                             value = float(-lift)
                             if animate:

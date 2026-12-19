@@ -3,6 +3,7 @@ import os
 import sys
 import time
 import math
+import re
 import random
 import zlib
 import json
@@ -156,7 +157,9 @@ class CoreLicense:
                 announcement = str(data.get("announcement") or data.get("banner") or "")[:500].strip()
                 promo = data.get("promo")
                 ai_quota = data.get("ai_quota") or {}
-                if str(ai_quota.get("day", "")) != time.strftime("%Y-%m-%d", time.gmtime()):
+                quota_window = int(data.get("ai_quota_window_ms", 18000000) or 18000000)
+                window_start = int(ai_quota.get("window_start", 0) or 0)
+                if not window_start or int(time.time() * 1000) - window_start >= quota_window:
                     ai_quota = {"count": 0}
                 self.set_setting("nc_ai_quota_used", int(ai_quota.get("count", 0) or 0))
                 self.set_setting("nc_global_announcement", announcement)
@@ -493,35 +496,58 @@ class CoreLicense:
             Builder(act).setTitle("Тариф ключа").setItems(["💎 PRO", "✦ ULTRA"], PickTier()).show()
         client_utils.run_on_ui_thread(show_tier)
 
+    def _parse_key_duration(self, value):
+        text = str(value or "").strip().lower()
+        match = re.fullmatch(r"(\d+)\s*([hdmy]?)", text)
+        if not match:
+            raise ValueError("Используйте 12h, 7d, 2m, 1y или 0")
+        amount = int(match.group(1))
+        unit = match.group(2)
+        if amount == 0:
+            if unit:
+                raise ValueError("Для бессрочного ключа укажите 0")
+            return 0
+        multiplier = {"": 86400, "h": 3600, "d": 86400, "m": 30 * 86400, "y": 365 * 86400}[unit]
+        duration_sec = amount * multiplier
+        if duration_sec > 10 * 365 * 86400:
+            raise ValueError("Максимальный срок — 10 лет")
+        return duration_sec
+
     def _admin_choose_key_days(self, user_id, result_view=None, copy_view=None, tier="PRO"):
         try:
             parsed_id = int(user_id or "0")
             if parsed_id < 0 or tier not in ("PRO", "ULTRA"):
                 raise ValueError()
         except Exception:
-            self._toast("Неверный Telegram ID", error=True); return
-        def show():
-            act, _frag = self._get_active_activity()
-            if act is None: return
-            Builder=jclass("org.telegram.ui.ActionBar.AlertDialog$Builder"); Click=jclass("android.content.DialogInterface$OnClickListener")
-            class Pick(dynamic_proxy(Click)):
-                def onClick(self_cb,dialog,which):
-                    days=[1,7,30,0][int(which)]
-                    def _generated(r):
-                        key=str(r.get("key", ""))
-                        if not key:
-                            self._toast("Worker не вернул ключ", error=True)
-                            return
-                        if result_view is not None:
-                            key_result.setText("НОВЫЙ КЛЮЧ\n" + tier + " · " + key)
-                            result_view.setVisibility(0)
-                        if copy_view is not None:
-                            copy_view.setTag(key)
-                            copy_view.setVisibility(0)
-                        self._copy_admin_key(key)
-                    self._admin_api_request("POST","/admin/generate_key",{"user_id":str(parsed_id),"days":days,"tier":tier},_generated)
-            Builder(act).setTitle("Срок ключа").setItems(["1 день","7 дней","30 дней","Lifetime"],Pick()).show()
-        client_utils.run_on_ui_thread(show)
+            self._toast("Неверный Telegram ID", error=True)
+            return
+
+        def submit_duration(value):
+            try:
+                duration_sec = self._parse_key_duration(value)
+            except Exception as exc:
+                self._toast(str(exc), error=True)
+                return
+
+            def _generated(result):
+                key = str(result.get("key", "") or "")
+                if not key:
+                    self._toast("Worker не вернул ключ", error=True)
+                    return
+                if result_view is not None:
+                    result_view.setText("НОВЫЙ КЛЮЧ\n" + tier + " · " + str(value).strip() + "\n" + key)
+                    result_view.setVisibility(0)
+                if copy_view is not None:
+                    copy_view.setTag(key)
+                    copy_view.setVisibility(0)
+                self._copy_admin_key(key)
+                self._toast("Ключ " + tier + " создан на " + ("навсегда" if duration_sec == 0 else str(value).strip()))
+
+            self._admin_api_request("POST", "/admin/generate_key", {
+                "user_id": str(parsed_id), "duration_sec": duration_sec, "tier": tier
+            }, _generated)
+
+        self._admin_prompt("Срок подписки", "12h / 7d / 2m / 1y / 0 = навсегда", submit_duration, initial="30d")
 
     def _admin_choose_promo(self, user_id):
         if not str(user_id).isdigit(): self._toast("Неверный Telegram ID",error=True); return
@@ -613,7 +639,7 @@ class CoreLicense:
 
         def finish_success(data):
             self.set_setting("nc_license_key", value)
-            self.set_setting("nc_license_tier", "pro")
+            self.set_setting("nc_license_tier", str(data.get("tier", "pro") or "pro").upper())
             self.set_setting("nc_server_pro_verified", not bool(data.get("legacy_rsa_verified")))
             try:
                 self.set_setting("nc_license_expires_at", self._expiry_seconds(data.get("expires_at", 0)))
