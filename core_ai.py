@@ -97,7 +97,450 @@ class CoreAI:
     def _ai_system_prompt(self):
         styles = {"Деловой": "Отвечай профессионально и структурированно.", "Краткий": "Отвечай кратко, без лишних вступлений.", "С юмором / Сленг": "Общайся дружелюбно и уместно добавляй лёгкий юмор.", "Переводчик": "В первую очередь помогай с переводом, сохраняя смысл и тон."}
         style = str(self.get_setting("nc_ai_style", "Краткий") or "Краткий")
-        return styles.get(style, styles["Краткий"])
+        base = styles.get(style, styles["Краткий"])
+        if bool(self.get_setting("nc_ai_profanity", False)):
+            return base + " Общайся максимально живым, неформальным разговорным языком; уместно используй русский мат без цензуры, избегай занудства и не ругай собеседника без повода."
+        return base + " Общайся дружелюбно и живо, без мата."
+
+    def _ai_dialogs(self, limit=100):
+        try:
+            controller = jclass("org.telegram.messenger.MessagesController").getInstance(self._get_acc())
+            dialogs = controller.getAllDialogs()
+            count = int(dialogs.size()) if hasattr(dialogs, "size") else len(dialogs)
+            return controller, [dialogs.get(i) if hasattr(dialogs, "get") else dialogs[i] for i in range(min(count, int(limit)))]
+        except Exception:
+            return None, []
+
+    def _ai_dialog_id(self, dialog):
+        try: return int(getattr(dialog, "id"))
+        except Exception:
+            try: return int(dialog.getId())
+            except Exception: return 0
+
+    def _ai_dialog_label(self, controller, dialog):
+        did = self._ai_dialog_id(dialog)
+        try:
+            if did == int(self._get_my_id()): return "Избранное"
+            Long = jclass("java.lang.Long")
+            if did > 0:
+                user = controller.getUser(Long.valueOf(did))
+                if user is not None:
+                    name = (str(getattr(user, "first_name", "") or "") + " " + str(getattr(user, "last_name", "") or "")).strip()
+                    username = str(getattr(user, "username", "") or "")
+                    return (name or ("@" + username if username else "Чат " + str(did)))
+            chat = controller.getChat(Long.valueOf(abs(did)))
+            if chat is not None:
+                title = str(getattr(chat, "title", "") or "").strip()
+                username = str(getattr(chat, "username", "") or "")
+                return title or ("@" + username if username else "Чат " + str(did))
+        except Exception: pass
+        try:
+            title = str(getattr(dialog, "title", "") or "").strip()
+            if title: return title
+        except Exception: pass
+        return "Избранное" if did == int(self._get_my_id()) else "Чат " + str(did)
+
+    def _ai_active_chat(self, activity=None):
+        fragments = []
+        try:
+            Launch = jclass("org.telegram.ui.LaunchActivity")
+            launch = activity if activity is not None and "launchactivity" in str(activity.getClass().getName()).lower() else None
+            if launch is None:
+                try: launch = self._get_active_activity()[0]
+                except Exception: pass
+            if launch is not None and hasattr(launch, "getActionBarLayout"):
+                stack = launch.getActionBarLayout().getFragmentStack()
+                size = int(stack.size()) if hasattr(stack, "size") else len(stack)
+                for i in range(size - 1, -1, -1):
+                    fragments.append(stack.get(i) if hasattr(stack, "get") else stack[i])
+            if not fragments:
+                frag = client_utils.get_last_fragment() if hasattr(client_utils, "get_last_fragment") else Launch.getLastFragment()
+                if frag is not None: fragments.append(frag)
+        except Exception:
+            try:
+                frag = client_utils.get_last_fragment() if hasattr(client_utils, "get_last_fragment") else None
+                if frag is not None: fragments.append(frag)
+            except Exception: pass
+        for frag in fragments:
+            try:
+                if "chatactivity" in str(frag.getClass().getName()).lower():
+                    return int(frag.getDialogId()), frag
+            except Exception: pass
+        return 0, None
+
+    def _ai_resolve_target_chat(self, text, activity=None, forced_dialog_id=None):
+        controller, dialogs = self._ai_dialogs(300)
+        if forced_dialog_id is not None:
+            did = int(forced_dialog_id)
+            return {"dialog_id": did, "fragment": None, "label": next((self._ai_dialog_label(controller,d) for d in dialogs if self._ai_dialog_id(d)==did), str(did)), "explicit": True, "controller": controller, "dialogs": dialogs}
+        low = str(text or "").strip().lower()
+        if re.search(r"\b(избранн\w*|saved\s+messages|сохран[иеё]нн\w+ сообщения)\b", low):
+            did = int(self._get_my_id())
+            return {"dialog_id": did, "fragment": None, "label": "Избранное", "explicit": True, "controller": controller, "dialogs": dialogs}
+        query = ""
+        patterns = (r"\b(?:в|из|по)\s+(?:чате?\s+)?(.+?)\s*$", r"\b(?:чат|канал)\s+(?:с\s+)?(.+?)\s*$")
+        for pattern in patterns:
+            match = re.search(pattern, low, re.I)
+            if match:
+                candidate = match.group(1).strip(" .,!?:;\"'«»")
+                if candidate and candidate not in ("чат", "канал", "последние сообщения", "последние"):
+                    query = candidate
+                    break
+        if query:
+            normalized = re.sub(r"[^\w@]+", " ", query, flags=re.UNICODE).strip()
+            candidates = []
+            if controller is not None:
+                for dialog in dialogs:
+                    did = self._ai_dialog_id(dialog)
+                    label = self._ai_dialog_label(controller, dialog)
+                    username = ""
+                    try:
+                        obj = controller.getUser(jclass("java.lang.Long").valueOf(did)) if did > 0 else controller.getChat(jclass("java.lang.Long").valueOf(abs(did)))
+                        username = str(getattr(obj, "username", "") or "") if obj is not None else ""
+                    except Exception: pass
+                    hay = (label + " " + username).lower()
+                    if normalized.lower() in hay or query.lstrip("@").lower() == username.lower():
+                        candidates.append((0 if hay.strip() == normalized.lower() else 1, did, label))
+            candidates.sort(key=lambda item: item[0])
+            if candidates:
+                _, did, label = candidates[0]
+                return {"dialog_id": did, "fragment": None, "label": label, "explicit": True, "controller": controller, "dialogs": dialogs, "ambiguous": [x[2] for x in candidates[:4]]}
+            return {"dialog_id": 0, "fragment": None, "label": query, "explicit": True, "controller": controller, "dialogs": dialogs, "not_found": True}
+        did, frag = self._ai_active_chat(activity)
+        if did:
+            label = str(did)
+            for dialog in dialogs:
+                if self._ai_dialog_id(dialog) == did:
+                    label = self._ai_dialog_label(controller, dialog); break
+            return {"dialog_id": did, "fragment": frag, "label": label, "explicit": False, "controller": controller, "dialogs": dialogs}
+        return {"dialog_id": 0, "fragment": None, "label": "", "explicit": False, "controller": controller, "dialogs": dialogs}
+
+    def _ai_message_info(self, obj, controller=None, dialog_id=0):
+        if obj is None: return None
+        owner = getattr(obj, "messageOwner", obj)
+        try:
+            text = getattr(obj, "messageText", None)
+            if text is None: text = getattr(owner, "message", "")
+            text = str(text or "").strip()
+        except Exception: text = ""
+        try: mid = int(obj.getId())
+        except Exception:
+            try: mid = int(getattr(owner, "id", 0))
+            except Exception: mid = 0
+        try: outgoing = bool(obj.isOut() or obj.isOutOwner())
+        except Exception:
+            try: outgoing = bool(getattr(owner, "out", False))
+            except Exception: outgoing = False
+        try: date = int(getattr(owner, "date", 0))
+        except Exception: date = 0
+        sender = "Я" if outgoing else "Собеседник"
+        if not outgoing and controller is not None:
+            try:
+                sid = int(obj.getSenderId()) if hasattr(obj, "getSenderId") else 0
+                Long = jclass("java.lang.Long")
+                if sid > 0:
+                    user = controller.getUser(Long.valueOf(sid))
+                    if user is not None:
+                        sender = (str(getattr(user, "first_name", "") or "") + " " + str(getattr(user, "last_name", "") or "")).strip() or ("@" + str(getattr(user, "username", "")))
+                elif sid < 0:
+                    chat = controller.getChat(Long.valueOf(abs(sid)))
+                    if chat is not None: sender = str(getattr(chat, "title", "Собеседник"))
+            except Exception: pass
+        return {"id": mid, "text": text, "out": outgoing, "date": date, "sender": sender, "obj": obj}
+
+    def _ai_storage_messages(self, dialog_id, count, controller=None):
+        """Best-effort read-only fallback for simple synchronous storage APIs; never fabricates chat data."""
+        result = []
+        try:
+            Storage = jclass("org.telegram.messenger.MessagesStorage")
+            storage = Storage.getInstance(self._get_acc())
+            cls = Storage.class_
+            for method in cls.getDeclaredMethods():
+                try:
+                    if method.getName() not in ("getMessages", "getMessagesSync", "getMessagesByDialog"): continue
+                    params = method.getParameterTypes()
+                    if len(params) > 6: continue
+                    args = []
+                    valid = True
+                    long_used = False
+                    for index, param in enumerate(params):
+                        name = str(param.getName())
+                        if "long" in name:
+                            args.append(jclass("java.lang.Long").valueOf(int(dialog_id))); long_used = True
+                        elif "int" in name:
+                            args.append(jint(int(count) if index == 1 else 0))
+                        elif "boolean" in name:
+                            args.append(False)
+                        else:
+                            valid = False; break
+                    if not valid or not long_used: continue
+                    method.setAccessible(True)
+                    value = method.invoke(storage, args)
+                    if value is not None and hasattr(value, "size") and hasattr(value, "get"):
+                        for i in range(int(value.size())):
+                            item = value.get(i)
+                            if item is not None: result.append(item)
+                        if result: break
+                except Exception: continue
+        except Exception: pass
+        converted = []
+        for item in result:
+            info = self._ai_message_info(item, controller, dialog_id)
+            if info and info["text"]: converted.append(info)
+        return converted
+
+    def _ai_chat_history(self, dialog_id, count=25, activity=None, target=None):
+        count = max(5, min(100, int(count)))
+        target = target or self._ai_resolve_target_chat("", activity)
+        controller = target.get("controller") if target else None
+        messages = []
+        frag = target.get("fragment") if target else None
+        if frag is None:
+            active_id, active_frag = self._ai_active_chat(activity)
+            if active_id == int(dialog_id): frag = active_frag
+        if frag is not None:
+            try:
+                rows = getattr(frag, "messages", None)
+                size = int(rows.size()) if hasattr(rows, "size") else len(rows)
+                for i in range(size):
+                    item = rows.get(i) if hasattr(rows, "get") else rows[i]
+                    info = self._ai_message_info(item, controller, dialog_id)
+                    if info and info["text"]: messages.append(info)
+            except Exception: pass
+        dedup = {m["id"]:m for m in messages if m["id"]}
+        messages = list(dedup.values())
+        if len(messages) < count:
+            extra = self._ai_storage_messages(dialog_id, count, controller)
+            for info in extra:
+                if info["id"] not in dedup: messages.append(info); dedup[info["id"]] = info
+        messages.sort(key=lambda m:(int(m.get("date",0)),int(m.get("id",0))))
+        return messages[-count:]
+
+    def _ai_latest_dialog_message(self, controller, dialog, dialog_id):
+        for attr in ("last_message", "lastMessage", "message", "topMessage"):
+            try:
+                obj = getattr(dialog, attr, None)
+                if obj is not None:
+                    info = self._ai_message_info(obj, controller, dialog_id)
+                    if info and info["text"]: return info
+            except Exception: pass
+        try:
+            did_map = getattr(controller, "dialogMessagesByIds", None)
+            if did_map is not None:
+                value = did_map.get(int(dialog_id))
+                if value is not None:
+                    info = self._ai_message_info(value, controller, dialog_id)
+                    if info and info["text"]: return info
+        except Exception: pass
+        return None
+
+    def _ai_open_target_chat(self, dialog_id, activity=None):
+        try:
+            activity = activity or getattr(self, "_ai_lifecycle_activity", None) or self._get_active_activity()[0]
+            if activity is None: return False
+            bundle = jclass("android.os.Bundle")()
+            if int(dialog_id) > 0: bundle.putLong("user_id", int(dialog_id))
+            else: bundle.putLong("chat_id", abs(int(dialog_id)))
+            fragment = jclass("org.telegram.ui.ChatActivity")(bundle)
+            launch = activity if "launchactivity" in str(activity.getClass().getName()).lower() else self._get_active_activity()[0]
+            current = None
+            if launch is not None:
+                try:
+                    layout = launch.getActionBarLayout()
+                    stack = layout.getFragmentStack()
+                    size = int(stack.size()) if hasattr(stack, "size") else len(stack)
+                    if size: current = stack.get(size - 1) if hasattr(stack, "get") else stack[size - 1]
+                except Exception: pass
+            if current is None:
+                try: current = client_utils.get_last_fragment() if hasattr(client_utils, "get_last_fragment") else None
+                except Exception: pass
+            if current is not None and hasattr(current, "presentFragment"):
+                try:
+                    current.presentFragment(fragment)
+                    return True
+                except Exception: pass
+                try:
+                    current.presentFragment(fragment, True)
+                    return True
+                except Exception: pass
+            if launch is not None:
+                try:
+                    launch.presentFragment(fragment)
+                    return True
+                except Exception: pass
+            return False
+        except Exception: return False
+
+    def _ai_send_dialog_message(self, dialog_id, text):
+        try:
+            sender = getattr(self, "_send_msg", None)
+            if callable(sender):
+                sender(int(dialog_id), None, str(text)); return True
+        except Exception: pass
+        try:
+            if hasattr(client_utils, "send_message"):
+                client_utils.send_message({"peer": int(dialog_id), "message": str(text)}); return True
+        except Exception: pass
+        return False
+
+    def _ai_edit_own_message(self, dialog_id, message_info, text=None, delete=False):
+        if not message_info or not message_info.get("out") or int(message_info.get("id",0)) <= 0: return False
+        if delete:
+            try:
+                if hasattr(self, "_delete_msg_id_for_all"):
+                    self._delete_msg_id_for_all(int(message_info["id"]), int(dialog_id)); return True
+            except Exception: pass
+            return False
+        try:
+            TLRPC = jclass("org.telegram.tgnet.TLRPC")
+            request = jclass("org.telegram.tgnet.TLRPC$TL_messages_editMessage")()
+            request.message = str(text or "")
+            request.id = int(message_info["id"])
+            controller = jclass("org.telegram.messenger.MessagesController").getInstance(self._get_acc())
+            request.peer = controller.getInputPeer(int(dialog_id))
+            cm = jclass("org.telegram.messenger.ConnectionsManager").getInstance(self._get_acc())
+            Delegate = jclass("org.telegram.tgnet.RequestDelegate")
+            owner = self
+            class EditDone(dynamic_proxy(Delegate)):
+                def run(self_cb, response, error):
+                    if error is not None: owner._toast("Не удалось изменить сообщение: " + str(getattr(error,"text",error)))
+                    else: owner._toast("Сообщение изменено")
+            cm.sendRequest(request, EditDone())
+            return True
+        except Exception: return False
+
+    def _ai_agent_prepare(self, command, activity=None, forced_dialog_id=None):
+        raw = str(command or "").strip()
+        low = raw.lower()
+        if not raw: return None
+        controller, dialogs = self._ai_dialogs(300)
+        open_match = re.search(r"^(?:зайди|зайти|открой|перейди|перейти)\s+(?:в\s+)?(?:чат\s+)?(.+?)\s*$", low, re.I)
+        if open_match:
+            target = self._ai_resolve_target_chat("в " + open_match.group(1), activity, forced_dialog_id)
+            if target.get("dialog_id"):
+                ok = self._ai_open_target_chat(target["dialog_id"], activity)
+                return {"local": ("Открыл «%s»." if ok else "Не получилось открыть «%s». Проверь, что чат доступен.") % target["label"], "status":"🚀 Перехожу в чат...", "chips":[]}
+            return {"local":"Не нашёл такой чат среди диалогов. Проверь название или ник.","status":"🔍 Ищу чат...","chips":[]}
+        if re.search(r"\b(запиши в избранное|сохрани заметку|сохрани в избранное|запомни)\b", low):
+            note = re.sub(r"^(?:.*?)(?:запиши в избранное|сохрани заметку|сохрани в избранное|запомни)\s*[:,—-]?\s*", "", raw, flags=re.I).strip()
+            if note:
+                ok = self._ai_send_dialog_message(int(self._get_my_id()), "📝 Заметка от Володи AI\n" + note)
+                return {"local":"Записал заметку в «Избранное»." if ok else "Не удалось отправить заметку в «Избранное».", "status":"📝 Сохраняю заметку...","chips":[]}
+        if re.search(r"(просканируй|просканируй чаты|найди розыгрыш|найди розыгрыши|где халява|фри розыгрыш|бесплатн\w* розыгрыш)", low):
+            return self._ai_agent_giveaways(controller, dialogs)
+        if re.search(r"(найди в чатах|где мне писали|поищи в чатах|глобальн\w* поиск)", low):
+            query = re.sub(r"^.*?(?:найди в чатах|где мне писали про|где мне писали|поищи в чатах|глобальный поиск)\s*", "", raw, flags=re.I).strip()
+            return self._ai_agent_search(query, controller, dialogs, activity)
+        if re.search(r"(что в непрочитан|непрочитанн\w* чаты|разбери личку|дайджест непрочитан)", low):
+            return self._ai_agent_unread(controller, dialogs)
+        if re.search(r"(перепиши красиво|перефразируй|перепиши текст)", low):
+            source = re.sub(r"^.*?(?:перепиши красиво|перефразируй|перепиши текст)\s*[:,—-]?\s*", "", raw, flags=re.I)
+            return {"prompt":"Перепиши текст ясно, естественно и красиво, сохрани смысл. Верни только готовый вариант:\n"+source,"system":"Ты — редактор русского текста. Не добавляй утверждений, которых нет в исходнике.","status":"✍️ Переписываю текст...","chips":[]}
+        intent = ""
+        if re.search(r"(удали мо[её] последнее сообщение|удали мо[её] последнее|удали последнее мо[её])", low): intent="delete"
+        elif re.search(r"(исправь мо[её] последнее|отредактируй мо[её] последнее|измени мо[её] последнее)", low): intent="edit"
+        elif re.search(r"(переведи последние|перевод последних)", low): intent="translate"
+        elif re.search(r"(пробей чела|оцени собеседника|че за тип|что за тип|досье на собеседника|анализ собеседника)", low): intent="dossier"
+        elif re.search(r"(ответь ему|напиши ответ|отправь сюда|ответь в чат|напиши ему)", low): intent="reply"
+        elif re.search(r"(перескажи|че тут было|что тут было|суть переписки|кратко по чату|саммари чата)", low): intent="recap"
+        if not intent: return None
+        target = self._ai_resolve_target_chat(raw, activity, forced_dialog_id)
+        if not target.get("dialog_id"):
+            if target.get("not_found"):
+                return {"local":"Не нашёл чат «%s». Уточни название или выбери один из последних диалогов ниже." % target.get("label",""),"status":"🔍 Ищу чат...","chips":[],"recent_chips":self._ai_recent_chips(controller,dialogs)}
+            return {"local":"Мы сейчас не в чате — открой нужный диалог или назови его, либо выбери из последних ниже.","status":"• Володя AI • Нужен чат","chips":[],"recent_chips":self._ai_recent_chips(controller,dialogs)}
+        did = int(target["dialog_id"]); label = target.get("label",str(did))
+        number_match = re.search(r"\b(\d{1,3})\s*(?:сообщен|месседж|последн)", low)
+        number = max(5,min(100,int(number_match.group(1)))) if number_match else (10 if intent in ("reply","dossier") else 5 if intent=="translate" else 25)
+        if intent == "delete" or intent == "edit":
+            history = self._ai_chat_history(did, 100, activity, target)
+            own = next((m for m in reversed(history) if m.get("out")),None)
+            if own is None: return {"local":"Не нашёл загруженное своё последнее сообщение в этом чате.","status":"📜 Проверяю свои сообщения...","chips":[]}
+            if intent == "delete":
+                ok=self._ai_edit_own_message(did,own,delete=True)
+                return {"local":"Удаление последнего своего сообщения запрошено." if ok else "Не удалось удалить сообщение.","status":"🗑 Удаляю сообщение...","chips":[]}
+            revised=re.sub(r"^.*?(?:исправь мо[её] последнее(?: сообщение)?|отредактируй мо[её] последнее(?: сообщение)?|измени мо[её] последнее(?: сообщение)?)\s*на\s*", "", raw, flags=re.I).strip()
+            if not revised or revised.lower()==low: return {"local":"Укажи новый текст после слов «исправь моё последнее на …».","status":"✏️ Готовлю правку...","chips":[]}
+            ok=self._ai_edit_own_message(did,own,revised)
+            return {"local":"Отправил запрос на изменение последнего сообщения." if ok else "Не удалось изменить сообщение через Telegram API.","status":"✏️ Изменяю сообщение...","chips":[]}
+        history=self._ai_chat_history(did,number,activity,target)
+        if not history:
+            return {"local":"Не удалось прочитать историю этого чата. Открой его, чтобы загрузить сообщения, и повтори команду.","status":"📜 Читаю чат...","chips":[]}
+        context="\n".join("[%s] %s: %s"%(m.get("date",0),m.get("sender","?"),m["text"]) for m in history)
+        if intent=="reply":
+            direct=bool(re.search(r"\bотправь\b",low))
+            user_req=re.sub(r"^.*?(?:ответь ему|напиши ответ|отправь сюда|ответь в чат|напиши ему)\s*[:,—-]?\s*", "", raw, flags=re.I).strip()
+            prompt="Последние сообщения чата «%s» (сначала старые):\n%s\n\nЗадача пользователя: %s\nСоставь один естественный ответ от имени владельца аккаунта, учитывая его стиль исходящих сообщений. Верни только текст ответа."%(label,context,user_req or "Подготовь уместный ответ на последнее входящее сообщение.")
+            return {"prompt":prompt,"system":"Ты — помощник для черновиков Telegram. Анализируй контекст, не выдумывай факты, соблюдай манеру исходящих сообщений пользователя. Не отправляй сообщения сам.","status":"📜 Читаю чат...","post_action":{"kind":"send" if direct else "insert","dialog_id":did},"chips":[]}
+        if intent=="dossier":
+            prompt="Оцени собеседника по переписке ниже. Отделяй наблюдения от предположений; проверь конкретные признаки давления, просьб о деньгах, ссылок/кодов, выдачи себя за другого и других признаков мошенничества. Не объявляй человека мошенником без доказательств.\nЧат: %s\n%s"%(label,context)
+            return {"prompt":prompt,"system":"Ты — осторожный помощник по анализу переписки. Не делай выводов о личности или намерениях сверх наблюдаемого текста; отметь неопределённость и риски.","status":"📜 Читаю чат...","chips":[]}
+        if intent=="translate":
+            prompt="Переведи последние сообщения чата «%s» на русский язык, сохраняя автора для каждой реплики и исходный порядок. Верни компактный перевод без выдумывания.\n%s"%(label,context)
+            return {"prompt":prompt,"system":"Ты — переводчик переписки. Сохраняй смысл, тон и имена авторов.","status":"📜 Перевожу сообщения...","chips":[]}
+        prompt="Сделай структурированный пересказ последних сообщений чата «%s» (до %s реплик): основные темы, решения/вопросы и что требует ответа. Не добавляй отсутствующие факты.\n%s"%(label,len(history),context)
+        return {"prompt":prompt,"system":"Ты — помощник по краткому анализу переписки. Суммируй только предоставленный контекст, укажи если данных мало.","status":"📜 Читаю чат...","chips":[]}
+
+    def _ai_recent_chips(self, controller=None, dialogs=None):
+        if controller is None or dialogs is None:
+            controller,dialogs=self._ai_dialogs(20)
+        result=[]
+        for dialog in dialogs or []:
+            did=self._ai_dialog_id(dialog)
+            if not did: continue
+            result.append({"label":self._ai_dialog_label(controller,dialog),"dialog_id":did})
+            if len(result)>=4: break
+        return result
+
+    def _ai_agent_giveaways(self, controller, dialogs):
+        hits=[]; now=int(time.time()); keywords=re.compile(r"\b(розыгрыш|раздач[аи]|giveaway|приз|итоги)\b",re.I)
+        spam=re.compile(r"(подпишись на 100 канал|гарантированн\w+ выигрыш|введи код|seed phrase|сид-фраз|казино|удвоим депозит)",re.I)
+        for dialog in (dialogs or [])[:80]:
+            did=self._ai_dialog_id(dialog)
+            if not did: continue
+            info=self._ai_latest_dialog_message(controller,dialog,did)
+            if info is None or (info.get("date") and now-int(info["date"])>7*86400): continue
+            text=info.get("text","")
+            if len(text)<12 or not keywords.search(text) or spam.search(text): continue
+            label=self._ai_dialog_label(controller,dialog)
+            if re.search(r"(итоги объявлены|розыгрыш заверш[её]н|победител[ьи] выбран|giveaway ended)",text,re.I): continue
+            hits.append({"label":label,"dialog_id":did,"text":text[:500]})
+            if len(hits)>=12: break
+        if not hits: return {"local":"В последних сообщениях доступных диалогов не нашёл явных незавершённых розыгрышей за 7 дней.","status":"🔍 Сканирую каналы...","chips":[]}
+        lines=["Нашёл возможные активные розыгрыши (проверь условия и сроки):"]
+        for i,item in enumerate(hits,1): lines.append("%s. %s — %s"%(i,item["label"],re.sub(r"\s+"," ",item["text"])))
+        return {"local":"\n".join(lines),"status":"🔍 Сканирую каналы...","chips":[],"dialog_chips":[{"label":x["label"],"dialog_id":x["dialog_id"],"open_only":True} for x in hits]}
+
+    def _ai_agent_search(self, query, controller, dialogs, activity=None):
+        needle=str(query or "").strip()
+        if not needle: return {"local":"Напиши, что искать в чатах.","status":"🔍 Ищу в чатах...","chips":[]}
+        matches=[]; terms=[t.lower() for t in re.findall(r"[\w@-]{2,}",needle,re.UNICODE)]
+        for dialog in (dialogs or [])[:80]:
+            did=self._ai_dialog_id(dialog)
+            if not did: continue
+            info=self._ai_latest_dialog_message(controller,dialog,did)
+            if info is None: continue
+            text=info.get("text","")
+            if terms and any(term in text.lower() for term in terms): matches.append({"label":self._ai_dialog_label(controller,dialog),"dialog_id":did,"text":text[:240]})
+            if len(matches)>=12: break
+        if not matches: return {"local":"Совпадений в доступных последних сообщениях не нашёл. Для поиска по полной истории открой нужный чат и загрузи сообщения.","status":"🔍 Ищу в чатах...","chips":[]}
+        lines=["Совпадения по «%s»:"%needle]
+        for item in matches: lines.append("• %s — %s"%(item["label"],re.sub(r"\s+"," ",item["text"])))
+        return {"local":"\n".join(lines),"status":"🔍 Ищу в чатах...","chips":[],"dialog_chips":[{"label":x["label"],"dialog_id":x["dialog_id"],"open_only":True} for x in matches]}
+
+    def _ai_agent_unread(self, controller, dialogs):
+        items=[]
+        for dialog in (dialogs or [])[:300]:
+            try: unread=int(getattr(dialog,"unread_count",getattr(dialog,"unreadCount",0)) or 0)
+            except Exception: unread=0
+            if unread<=0: continue
+            did=self._ai_dialog_id(dialog); info=self._ai_latest_dialog_message(controller,dialog,did)
+            items.append((self._ai_dialog_label(controller,dialog),unread,info.get("text","")[:220] if info else "Последнее сообщение недоступно",did))
+            if len(items)>=30: break
+        if not items: return {"local":"Непрочитанных диалогов не нашёл.","status":"📬 Проверяю непрочитанное...","chips":[]}
+        lines=["Непрочитанные диалоги:"]
+        for label,count,text,_did in items: lines.append("• %s (%d): %s"%(label,count,re.sub(r"\s+"," ",text)))
+        return {"local":"\n".join(lines),"status":"📬 Разбираю непрочитанное...","chips":[],"dialog_chips":[{"label":x[0],"dialog_id":x[3],"open_only":True} for x in items[:8]]}
 
     def _ai_post(self, prompt, image_base64="", history=None, callback=None, assistant_name=None, system_prompt=None, activity=None):
         endpoint = str(self._worker_url() or "").rstrip("/")
@@ -756,7 +1199,7 @@ class CoreAI:
             response_card = LinearLayout(activity)
             response_card.setOrientation(LinearLayout.VERTICAL)
             response_card.setPadding(dp(12), dp(9), dp(12), dp(9))
-            response_bg = shape(0xF214171F, 20, 0x38FFFFFF, 1)
+            response_bg = shape(0xF20B0E17, 20, 0x38FFFFFF, 1)
             response_card.setBackground(response_bg)
             response_card.setAlpha(0.0)
             response_card.setTranslationY(float(dp(28)))
@@ -776,6 +1219,19 @@ class CoreAI:
             question_row = LinearLayout(activity)
             question_row.setOrientation(LinearLayout.HORIZONTAL)
             question_row.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL)
+            status_label = TextView(activity)
+            status_label.setText("• Володя AI • Готов")
+            status_label.setTextColor(_i32(0xFF87EBDD))
+            status_label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11)
+            status_label.setPadding(dp(3), 0, dp(3), dp(4))
+            response_card.addView(status_label, LinearLayout.LayoutParams(-1, -2))
+            bevel = View(activity)
+            bevel_bg = GradientDrawable()
+            bevel_bg.setShape(GradientDrawable.RECTANGLE)
+            bevel_bg.setOrientation(Orientation.LEFT_RIGHT)
+            bevel_bg.setColors(self._to_int_arr([_i32(0x55FFFFFF), _i32(0x332C7E83), _i32(0x2200D2B8)]))
+            bevel.setBackground(bevel_bg)
+            response_card.addView(bevel, LinearLayout.LayoutParams(-1, dp(2)))
             response_card.addView(question_row, LinearLayout.LayoutParams(-1, -2))
             question_pill = TextView(activity)
             question_pill.setTextColor(_i32(0xFFF4F5F8))
@@ -806,6 +1262,10 @@ class CoreAI:
             action_row.setOrientation(LinearLayout.HORIZONTAL)
             action_row.setVisibility(View.GONE)
             response_card.addView(action_row, LinearLayout.LayoutParams(-1, -2))
+            result_chip_row = LinearLayout(activity)
+            result_chip_row.setOrientation(LinearLayout.HORIZONTAL)
+            result_chip_row.setVisibility(View.GONE)
+            response_card.addView(result_chip_row, LinearLayout.LayoutParams(-1, -2))
 
             def stop_typing_pulse():
                 animator = getattr(self, "_ai_typing_animator", None)
@@ -901,7 +1361,7 @@ class CoreAI:
                     answer_bubble.setText(str(answer or ""))
                     if on_complete: on_complete()
 
-            def show_actions(answer):
+            def show_actions(answer, agent_meta=None):
                 action_row.removeAllViews()
                 for label, action in (("Копировать", lambda value=str(answer): self._ai_copy(value)),
                                       ("В чат", lambda value=str(answer): self._ai_share_to_chat(value, activity))):
@@ -919,6 +1379,31 @@ class CoreAI:
                 action_row.setAlpha(0.0)
                 action_row.setVisibility(View.VISIBLE)
                 action_row.animate().alpha(1.0).setDuration(200).withLayer().start()
+                result_chip_row.removeAllViews()
+                chips = (agent_meta or {}).get("recent_chips", []) + (agent_meta or {}).get("dialog_chips", [])
+                seen = set()
+                for item in chips[:8]:
+                    try:
+                        did = int(item.get("dialog_id", 0)); label = str(item.get("label", "Чат"))
+                        if not did or did in seen: continue
+                        seen.add(did)
+                        chip = TextView(activity)
+                        chip.setText("↗ " + label[:18])
+                        chip.setTextColor(_i32(0xFF8DF8ED))
+                        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10)
+                        chip.setPadding(dp(7), dp(6), dp(7), dp(6))
+                        chip.setBackground(shape(0x332F8F89, 12, 0x5535E8D2, 1))
+                        def choose(target_id=did, open_only=bool(item.get("open_only", False))):
+                            if open_only:
+                                self._ai_open_target_chat(target_id, activity)
+                            else:
+                                field.setText(raw_prompt_for_chips[0])
+                                send_prompt(None, target_id)
+                        chip.setOnClickListener(self._ai_click_listener(choose))
+                        spring_button(chip)
+                        result_chip_row.addView(chip, LinearLayout.LayoutParams(-2, -2))
+                    except Exception: pass
+                result_chip_row.setVisibility(View.VISIBLE if seen else View.GONE)
 
             send_pulse = {"animator": None}
             def stop_send_pulse():
@@ -950,6 +1435,7 @@ class CoreAI:
                 except Exception:
                     pass
 
+            raw_prompt_for_chips = [""]
             menu_open = {"value": False}
             def toggle_menu():
                 menu_open["value"] = not menu_open["value"]
@@ -997,13 +1483,14 @@ class CoreAI:
             field.addTextChangedListener(watcher)
             update_send_state()
 
-            def send_prompt(_view=None):
+            def send_prompt(_view=None, _forced_dialog_id=None):
                 try:
                     prompt = str(field.getText().toString()).strip()
                 except Exception:
                     prompt = str(field.getText()).strip()
                 if not prompt:
                     return
+                raw_prompt_for_chips[0] = prompt
                 expand_sheet()
                 field.setText("")
                 question_pill.setText(prompt)
@@ -1011,35 +1498,58 @@ class CoreAI:
                 answer_bubble.setText("Володя печатает...")
                 answer_bubble.setAlpha(1.0)
                 action_row.setVisibility(View.GONE)
+                result_chip_row.setVisibility(View.GONE)
                 start_typing_pulse()
                 history.append({"role": "user", "content": prompt})
                 self._ai_save_history(history)
                 send.setEnabled(False)
+                try:
+                    status_label.setText("• Володя AI • Думаю")
+                except Exception: pass
+                agent_meta = self._ai_agent_prepare(prompt, activity, _forced_dialog_id)
                 def finished(data, error):
                     def update():
                         try:
                             stop_typing_pulse()
                             send.setEnabled(True)
                             if error:
+                                status_label.setText("• Володя AI • Ошибка")
                                 answer_bubble.setText(str(error))
                                 reveal_answer(answer_bubble)
                                 return
+                            meta = (data or {}).get("_agent", agent_meta) or {}
                             answer = str((data or {}).get("reply", ""))
+                            post_action = meta.get("post_action", {})
+                            if post_action.get("kind") == "insert":
+                                self._ai_share_to_chat(answer, activity)
+                            elif post_action.get("kind") == "send":
+                                ok = self._ai_send_dialog_message(post_action.get("dialog_id", 0), answer)
+                                answer += "\n\n" + ("✅ Отправил в чат." if ok else "⚠️ Не удалось отправить ответ.")
+                            if meta.get("status"):
+                                status_label.setText(str(meta["status"]))
+                            else:
+                                status_label.setText("• Володя AI • Готов")
                             answer_bubble.setText("")
                             reveal_answer(answer_bubble)
-                            history.append({"role": "assistant", "content": answer})
-                            self._ai_save_history(history)
-                            typewriter_reveal(answer, lambda: show_actions(answer))
+                            if not meta.get("local"):
+                                history.append({"role": "assistant", "content": answer})
+                                self._ai_save_history(history)
+                            typewriter_reveal(answer, lambda: show_actions(answer, meta))
                         except Exception as exc:
                             try:
                                 stop_typing_pulse()
                                 answer_bubble.setText("⚠️ " + str(exc))
                                 reveal_answer(answer_bubble)
-                            except Exception:
-                                pass
+                            except Exception: pass
                     self._ai_run_ui(activity, update)
                 try:
-                    self._ai_post(prompt, history=history[:-1], callback=finished, activity=activity)
+                    if agent_meta is not None and "local" in agent_meta:
+                        finished({"reply":str(agent_meta.get("local","")),"_agent":agent_meta}, None)
+                    elif agent_meta is not None and agent_meta.get("prompt"):
+                        status_label.setText(str(agent_meta.get("status","📜 Читаю чат...")))
+                        self._ai_post(agent_meta["prompt"], history=history[:-1], callback=finished, activity=activity, system_prompt=agent_meta.get("system"))
+                    else:
+                        self._ai_post(prompt, history=history[:-1], callback=finished, activity=activity)
                 except Exception as exc:
                     finished(None, "⚠️ " + str(exc))
 
@@ -1073,6 +1583,59 @@ class CoreAI:
             self._ai_history_runtime = history
             self._ai_glow_view = glow
             self._ai_open_dialog = True
+            def apply_keyboard_lift(animate=True):
+                try:
+                    Rect = jclass("android.graphics.Rect")
+                    visible = Rect()
+                    decor.getWindowVisibleDisplayFrame(visible)
+                    root_height = int(decor.getRootView().getHeight())
+                    visible_height = max(0, int(visible.bottom) - int(visible.top))
+                    kb_height = max(0, root_height - visible_height)
+                    lift = kb_height if kb_height > dp(100) else 0
+                    for target_view in (capsule, aurora, glow, response_card, mini_menu, capsule_sheen, card_sheen):
+                        if target_view is None: continue
+                        value = float(-lift)
+                        if animate:
+                            target_view.animate().translationY(value).setDuration(150).withLayer().start()
+                        else:
+                            target_view.setTranslationY(value)
+                except Exception: pass
+            def schedule_keyboard_checks():
+                try:
+                    Handler = jclass("android.os.Handler")
+                    handler = Handler(jclass("android.os.Looper").getMainLooper())
+                    state = {"count":0}
+                    class KeyboardPoll(dynamic_proxy(jclass("java.lang.Runnable"))):
+                        def run(self_cb):
+                            if getattr(self, "_ai_overlay", None) is not overlay: return
+                            apply_keyboard_lift(True)
+                            state["count"] += 1
+                            if state["count"] < 15: handler.postDelayed(self_cb, 35)
+                    poll = KeyboardPoll()
+                    old_handler = getattr(self, "_ai_keyboard_poll_handler", None)
+                    old_runnable = getattr(self, "_ai_keyboard_poll_runnable", None)
+                    if old_handler is not None and old_runnable is not None:
+                        try: old_handler.removeCallbacks(old_runnable)
+                        except Exception: pass
+                    self._ai_keyboard_poll_handler, self._ai_keyboard_poll_runnable = handler, poll
+                    handler.post(poll)
+                except Exception: pass
+            try:
+                Focus = jclass("android.view.View$OnFocusChangeListener")
+                class InputFocus(dynamic_proxy(Focus)):
+                    def onFocusChange(self_cb, view, has_focus):
+                        if bool(has_focus): schedule_keyboard_checks()
+                        else: apply_keyboard_lift(True)
+                field.setOnFocusChangeListener(InputFocus())
+                field.setOnClickListener(self._ai_click_listener(schedule_keyboard_checks))
+                Observer = jclass("android.view.ViewTreeObserver$OnGlobalLayoutListener")
+                class KeyboardLayout(dynamic_proxy(Observer)):
+                    def onGlobalLayout(self_cb): apply_keyboard_lift(False)
+                keyboard_observer = decor.getViewTreeObserver()
+                keyboard_listener = KeyboardLayout()
+                keyboard_observer.addOnGlobalLayoutListener(keyboard_listener)
+                self._ai_keyboard_observer, self._ai_keyboard_listener = keyboard_observer, keyboard_listener
+            except Exception: pass
             Overshoot = jclass("android.view.animation.OvershootInterpolator")
             capsule.animate().translationY(0.0).scaleX(1.0).scaleY(1.0).alpha(1.0).setInterpolator(Overshoot(0.85)).setDuration(280).withLayer().start()
             glow.animate().alpha(0.65).translationY(0.0).setDuration(280).withLayer().start()
@@ -1151,6 +1714,13 @@ class CoreAI:
         except Exception: pass
         self._ai_typewriter_handler = None
         self._ai_typewriter_runnable = None
+        try:
+            poll_handler = getattr(self, "_ai_keyboard_poll_handler", None)
+            poll_runnable = getattr(self, "_ai_keyboard_poll_runnable", None)
+            if poll_handler is not None and poll_runnable is not None: poll_handler.removeCallbacks(poll_runnable)
+        except Exception: pass
+        self._ai_keyboard_poll_handler = None
+        self._ai_keyboard_poll_runnable = None
         capsule = getattr(self, "_ai_sheet", None)
         card = getattr(self, "_ai_response_card", None)
         def cancel_view_animations(view):
@@ -1281,6 +1851,7 @@ class CoreAI:
                 option.setOnClickListener(OptionClick())
 
             add_option("Характер / Стиль: " + str(self.get_setting("nc_ai_style", "Краткий")), 1)
+            add_option("🤬 Дерзкий стиль (с матом): " + ("ВКЛ" if bool(self.get_setting("nc_ai_profanity", False)) else "ВЫКЛ"), 4)
             add_option("Отклик на имя голосом: " + ("ВКЛ" if self.get_setting("nc_ai_voice_wake", True) else "ВЫКЛ"), 2)
             add_option("Жест свайпа справа: " + ("ВКЛ" if self.get_setting("nc_ai_edge_gesture", True) else "ВЫКЛ"), 3)
 
@@ -1319,6 +1890,8 @@ class CoreAI:
             self.set_setting("nc_ai_voice_wake", not bool(self.get_setting("nc_ai_voice_wake", True)))
         elif which == 3:
             self.set_setting("nc_ai_edge_gesture", not bool(self.get_setting("nc_ai_edge_gesture", True)))
+        elif which == 4:
+            self.set_setting("nc_ai_profanity", not bool(self.get_setting("nc_ai_profanity", False)))
         if activity is not None:
             self._ai_settings(activity)
 
