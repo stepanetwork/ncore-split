@@ -1565,7 +1565,7 @@ class CoreAI:
             dp = lambda n: int(n*d)
             drop = Frame(activity)
             label = Text(activity); label.setText("✨"); label.setTextSize(20); label.setGravity(17); label.setTextColor(_i32(0xFF8DF8ED))
-            shape = Shape(); shape.setShape(Shape.OVAL); shape.setColor(_i32(0x6630E8D6)); shape.setStroke(dp(1), _i32(0xAA62FFF1)); label.setBackground(shape)
+            shape = Shape(); shape.setShape(Shape.OVAL); shape.setColor(jint(_i32(0x6630E8D6))); shape.setStroke(dp(1), _i32(0xAA62FFF1)); label.setBackground(shape)
             drop.addView(label, Frame.LayoutParams(dp(54), dp(54)))
             lp = Frame.LayoutParams(dp(58), dp(58), Gravity.TOP|Gravity.RIGHT); lp.topMargin=max(dp(8),int(y-dp(27)))
             decor.addView(drop, lp); drop.setAlpha(.78); drop.setScaleX(.65); drop.setScaleY(.65)
@@ -1731,7 +1731,7 @@ class CoreAI:
             def shape(color, radius, stroke_color=0, stroke_width=0):
                 bg = GradientDrawable()
                 bg.setShape(GradientDrawable.RECTANGLE)
-                bg.setColor(_i32(color))
+                bg.setColor(jint(_i32(color)))
                 bg.setCornerRadius(float(dp(radius)))
                 if stroke_width:
                     bg.setStroke(dp(stroke_width), _i32(stroke_color))
@@ -1844,7 +1844,7 @@ class CoreAI:
                 if bg_color is not None:
                     circle = GradientDrawable()
                     circle.setShape(GradientDrawable.OVAL)
-                    circle.setColor(_i32(bg_color))
+                    circle.setColor(jint(_i32(bg_color)))
                     button.setBackground(circle)
                 button.setClickable(True)
                 button.setFocusable(True)
@@ -2572,7 +2572,7 @@ class CoreAI:
                         flp.leftMargin = dp(8)
                         flp.rightMargin = dp(8)
                         card_frame.setLayoutParams(flp)
-                        response_card.setLayoutParams(LinearLayout.LayoutParams(-1, -1))
+                        response_card.setLayoutParams(FrameLayout.LayoutParams(-1, -1))
                         model_scroll.setVisibility(View.GONE)
                         bevel.setVisibility(View.GONE)
                         question_pill.setVisibility(View.GONE)
@@ -2597,7 +2597,7 @@ class CoreAI:
                         flp.leftMargin = dp(14)
                         flp.rightMargin = dp(14)
                         card_frame.setLayoutParams(flp)
-                        response_card.setLayoutParams(LinearLayout.LayoutParams(-1, -2))
+                        response_card.setLayoutParams(FrameLayout.LayoutParams(-1, -2))
                         model_scroll.setVisibility(View.VISIBLE)
                         bevel.setVisibility(View.VISIBLE)
                         question_pill.setVisibility(View.VISIBLE)
@@ -2636,24 +2636,36 @@ class CoreAI:
             fullscreen_button.setOnClickListener(self._ai_click_listener(toggle_fullscreen))
             def _ai_expand_fullscreen():
                 try:
-                    if history:
-                        expand_sheet()
-                        set_fullscreen(True)
-                    else:
-                        set_fullscreen(True)
-                        welcome_block.setVisibility(View.VISIBLE)
-                        mode_row.setVisibility(View.VISIBLE)
-                    welcome_block.setAlpha(0.0); welcome_block.setTranslationY(float(dp(18)))
-                    welcome_block.animate().alpha(1.0).translationY(0.0).setStartDelay(70).setDuration(260).withLayer().start()
-                    welcome_star.setScaleX(0.6); welcome_star.setScaleY(0.6); welcome_star.setRotation(-18.0)
-                    welcome_star.animate().scaleX(1.0).scaleY(1.0).rotation(0.0).setStartDelay(70).setDuration(420).withLayer().start()
                     try:
-                        glow.setVisibility(View.VISIBLE); glow.setAlpha(0.75); glow.setTranslationY(0.0)
-                        glow.setBackground(GradientDrawable(Orientation.BOTTOM_TOP, self._to_int_arr([_i32(0xFF090B0F), _i32(0xFF101B3A), _i32(0xFF1D3478)])))
+                        try:
+                            if history:
+                                expand_sheet()
+                                set_fullscreen(True)
+                            else:
+                                set_fullscreen(True)
+                                welcome_block.setVisibility(View.VISIBLE)
+                                mode_row.setVisibility(View.VISIBLE)
+                            welcome_block.setAlpha(0.0); welcome_block.setTranslationY(float(dp(18)))
+                            welcome_block.animate().alpha(1.0).translationY(0.0).setStartDelay(70).setDuration(260).withLayer().start()
+                            welcome_star.setScaleX(0.6); welcome_star.setScaleY(0.6); welcome_star.setRotation(-18.0)
+                            welcome_star.animate().scaleX(1.0).scaleY(1.0).rotation(0.0).setStartDelay(70).setDuration(420).withLayer().start()
+                            try:
+                                glow.setVisibility(View.VISIBLE); glow.setAlpha(0.75); glow.setTranslationY(0.0)
+                                glow.setBackground(GradientDrawable(Orientation.BOTTOM_TOP, self._to_int_arr([_i32(0xFF090B0F), _i32(0xFF101B3A), _i32(0xFF1D3478)])))
+                            except Exception:
+                                pass
+                        except Exception as e:
+                            self._toast("Не удалось развернуть полноэкранный чат: " + str(e), error=True)
+                    except Exception as exc:
+                        try:
+                            self._toast('Не удалось развернуть полноэкранный чат: ' + str(exc), error=True)
+                        except Exception:
+                            pass
+                except Exception as exc:
+                    try:
+                        self._toast('Не удалось развернуть полноэкранный чат: ' + str(exc), error=True)
                     except Exception:
                         pass
-                except Exception as e:
-                    self._toast("Не удалось развернуть полноэкранный чат: " + str(e), error=True)
             def set_agent_mode(enabled):
                 self.set_setting("nc_ai_agent_mode", bool(enabled))
                 chat_mode_pill.setBackground(shape(0xFF292A2E if not enabled else 0x00000000, 22, 0x5538383D if not enabled else 0x00000000, 1 if not enabled else 0))
@@ -2706,7 +2718,7 @@ class CoreAI:
                     send_bg.setColors(self._to_int_arr([_i32(0xFF69B6FF), _i32(0xFF6279E8)]))
                     send_bg.setOrientation(Orientation.TL_BR)
                 else:
-                    send_bg.setColor(_i32(0xFF252A35))
+                    send_bg.setColor(jint(_i32(0xFF252A35)))
                     stop_send_pulse()
                 send.setBackground(send_bg)
                 current_pulse = send_pulse.get("animator")
@@ -2722,109 +2734,121 @@ class CoreAI:
 
             def send_prompt(_view=None, _forced_dialog_id=None):
                 try:
-                    prompt = str(field.getText().toString()).strip()
-                except Exception:
-                    prompt = str(field.getText()).strip()
-                if not prompt:
-                    return
-                raw_prompt_for_chips[0] = prompt
-                expand_sheet()
-                field.setText("")
-                question_pill.setText(prompt)
-                cancel_typewriter()
-                answer_bubble.setText("Володя печатает...")
-                answer_bubble.setAlpha(1.0)
-                action_row.setVisibility(View.GONE)
-                result_chip_row.setVisibility(View.GONE)
-                start_typing_pulse()
-                first_user = not any(isinstance(item, dict) and item.get("role") == "user" for item in history)
-                history.append({"role": "user", "content": prompt})
-                if first_user or str(session.get("title", "")) == "Новый чат":
-                    session["title"] = self._ai_session_title(prompt)
-                persist_session(); refresh_session_drawer()
-                send.setEnabled(False)
-                live = {"stopped": False, "step": 0, "handler": None, "runnable": None}
-                selected_label = next((label.replace("⚡ ", "").replace("💎 ", "").replace("👑 ", "") for mid, label, _ in self._ai_model_catalog() if mid == self._ai_selected_model()), "ИИ")
-                stages = ["🔍 Ищу контекст в чате...", "🖼 Анализирую медиа...", "🧠 Думаю (%s)..." % selected_label, "✍️ Пишу ответ..."]
-                try:
-                    Handler = jclass("android.os.Handler"); live["handler"] = Handler(jclass("android.os.Looper").getMainLooper())
-                    class LiveStatus(dynamic_proxy(jclass("java.lang.Runnable"))):
-                        def run(self_cb):
-                            if live["stopped"] or getattr(self, "_ai_overlay", None) is not overlay: return
-                            live["step"] += 1
-                            status_label.setText(("◐", "◓", "◑", "◒")[live["step"] % 4] + " " + stages[min((live["step"] - 1) // 3, len(stages) - 1)])
-                            if live["step"] < 48: live["handler"].postDelayed(self_cb, 350)
-                    live["runnable"] = LiveStatus(); live["handler"].post(live["runnable"])
-                except Exception:
-                    status_label.setText("◌ 🔍 Ищу контекст в чате...")
-                attachment_image = str(getattr(self, "_ai_attachment_image", "") or "")
-                if attachment_image:
-                    self._ai_attachment_image = ""
-                    attachment_row.setVisibility(View.GONE)
-                agent_meta = self._ai_agent_prepare(prompt, activity, _forced_dialog_id)
-                def finished(data, error):
-                    def update():
+                    try:
                         try:
-                            live["stopped"] = True
-                            if live.get("handler") is not None and live.get("runnable") is not None:
-                                try: live["handler"].removeCallbacks(live["runnable"])
-                                except Exception: pass
-                            stop_typing_pulse()
-                            send.setEnabled(True)
-                            if error:
-                                status_label.setText("• Володя AI • Ошибка")
-                                answer_bubble.setText(str(error))
-                                reveal_answer(answer_bubble)
-                                return
-                            meta = (data or {}).get("_agent", agent_meta) or {}
-                            answer = str((data or {}).get("reply", ""))
-                            post_action = meta.get("post_action", {})
-                            if post_action.get("kind") == "insert":
-                                self._ai_share_to_chat(answer, activity)
-                            elif post_action.get("kind") == "send":
-                                ok = self._ai_send_dialog_message(post_action.get("dialog_id", 0), answer)
-                                answer += "\n\n" + ("✅ Отправил в чат." if ok else "⚠️ Не удалось отправить автоматически — готовый текст выше можно скопировать или вставить вручную.")
-                            if meta.get("status"):
-                                status_label.setText(str(meta["status"]))
+                            prompt = str(field.getText().toString()).strip()
+                        except Exception:
+                            prompt = str(field.getText()).strip()
+                        if not prompt:
+                            return
+                        raw_prompt_for_chips[0] = prompt
+                        expand_sheet()
+                        field.setText("")
+                        question_pill.setText(prompt)
+                        cancel_typewriter()
+                        answer_bubble.setText("Володя печатает...")
+                        answer_bubble.setAlpha(1.0)
+                        action_row.setVisibility(View.GONE)
+                        result_chip_row.setVisibility(View.GONE)
+                        start_typing_pulse()
+                        first_user = not any(isinstance(item, dict) and item.get("role") == "user" for item in history)
+                        history.append({"role": "user", "content": prompt})
+                        if first_user or str(session.get("title", "")) == "Новый чат":
+                            session["title"] = self._ai_session_title(prompt)
+                        persist_session(); refresh_session_drawer()
+                        send.setEnabled(False)
+                        live = {"stopped": False, "step": 0, "handler": None, "runnable": None}
+                        selected_label = next((label.replace("⚡ ", "").replace("💎 ", "").replace("👑 ", "") for mid, label, _ in self._ai_model_catalog() if mid == self._ai_selected_model()), "ИИ")
+                        stages = ["🔍 Ищу контекст в чате...", "🖼 Анализирую медиа...", "🧠 Думаю (%s)..." % selected_label, "✍️ Пишу ответ..."]
+                        try:
+                            Handler = jclass("android.os.Handler"); live["handler"] = Handler(jclass("android.os.Looper").getMainLooper())
+                            class LiveStatus(dynamic_proxy(jclass("java.lang.Runnable"))):
+                                def run(self_cb):
+                                    if live["stopped"] or getattr(self, "_ai_overlay", None) is not overlay: return
+                                    live["step"] += 1
+                                    status_label.setText(("◐", "◓", "◑", "◒")[live["step"] % 4] + " " + stages[min((live["step"] - 1) // 3, len(stages) - 1)])
+                                    if live["step"] < 48: live["handler"].postDelayed(self_cb, 350)
+                            live["runnable"] = LiveStatus(); live["handler"].post(live["runnable"])
+                        except Exception:
+                            status_label.setText("◌ 🔍 Ищу контекст в чате...")
+                        attachment_image = str(getattr(self, "_ai_attachment_image", "") or "")
+                        if attachment_image:
+                            self._ai_attachment_image = ""
+                            attachment_row.setVisibility(View.GONE)
+                        agent_meta = self._ai_agent_prepare(prompt, activity, _forced_dialog_id)
+                        def finished(data, error):
+                            def update():
+                                try:
+                                    live["stopped"] = True
+                                    if live.get("handler") is not None and live.get("runnable") is not None:
+                                        try: live["handler"].removeCallbacks(live["runnable"])
+                                        except Exception: pass
+                                    stop_typing_pulse()
+                                    send.setEnabled(True)
+                                    if error:
+                                        status_label.setText("• Володя AI • Ошибка")
+                                        answer_bubble.setText(str(error))
+                                        reveal_answer(answer_bubble)
+                                        return
+                                    meta = (data or {}).get("_agent", agent_meta) or {}
+                                    answer = str((data or {}).get("reply", ""))
+                                    post_action = meta.get("post_action", {})
+                                    if post_action.get("kind") == "insert":
+                                        self._ai_share_to_chat(answer, activity)
+                                    elif post_action.get("kind") == "send":
+                                        ok = self._ai_send_dialog_message(post_action.get("dialog_id", 0), answer)
+                                        answer += "\n\n" + ("✅ Отправил в чат." if ok else "⚠️ Не удалось отправить автоматически — готовый текст выше можно скопировать или вставить вручную.")
+                                    if meta.get("status"):
+                                        status_label.setText(str(meta["status"]))
+                                    else:
+                                        status_label.setText("• Володя AI • Готов")
+                                    result_tier = str((data or {}).get("tier", "") or "")
+                                    if result_tier == "OWNER":
+                                        status_label.setText("• Володя AI • OWNER · ∞")
+                                    elif result_tier:
+                                        used_now = int((data or {}).get("used", 0) or 0)
+                                        limit_now = int((data or {}).get("limit", quota_limit_now) or quota_limit_now)
+                                        self.set_setting("nc_ai_quota_used", used_now)
+                                        status_label.setText("• Володя AI • %s · 5ч %s/%s" % (result_tier, used_now, limit_now))
+                                    answer_bubble.setText("")
+                                    used_model = str((data or {}).get("model", "") or "")
+                                    used_label = next((label for mid, label, _ in self._ai_model_catalog() if mid == used_model), used_model)
+                                    model_caption.setText("• " + used_label if used_label else "")
+                                    model_caption.setVisibility(View.VISIBLE if used_label and not meta.get("local") else View.GONE)
+                                    persist_session(); refresh_session_drawer()
+                                    reveal_answer(answer_bubble)
+                                    if not meta.get("local"):
+                                        history.append({"role": "assistant", "content": answer})
+                                        persist_session()
+                                        refresh_full_history()
+                                    typewriter_reveal(answer, lambda: show_actions(answer, meta))
+                                except Exception as exc:
+                                    try:
+                                        stop_typing_pulse()
+                                        answer_bubble.setText("⚠️ " + str(exc))
+                                        reveal_answer(answer_bubble)
+                                    except Exception: pass
+                            self._ai_run_ui(activity, update)
+                        try:
+                            if agent_meta is not None and "local" in agent_meta:
+                                finished({"reply":str(agent_meta.get("local","")),"_agent":agent_meta}, None)
+                            elif agent_meta is not None and agent_meta.get("prompt"):
+                                status_label.setText(str(agent_meta.get("status","📜 Читаю чат...")))
+                                self._ai_post(agent_meta["prompt"], image_base64=agent_meta.get("image_base64", "") or attachment_image, history=history[:-1], callback=finished, activity=activity, system_prompt=agent_meta.get("system"), audio_base64=agent_meta.get("audio_base64", ""), audio_mime=agent_meta.get("audio_mime", "audio/ogg"))
                             else:
-                                status_label.setText("• Володя AI • Готов")
-                            result_tier = str((data or {}).get("tier", "") or "")
-                            if result_tier == "OWNER":
-                                status_label.setText("• Володя AI • OWNER · ∞")
-                            elif result_tier:
-                                used_now = int((data or {}).get("used", 0) or 0)
-                                limit_now = int((data or {}).get("limit", quota_limit_now) or quota_limit_now)
-                                self.set_setting("nc_ai_quota_used", used_now)
-                                status_label.setText("• Володя AI • %s · 5ч %s/%s" % (result_tier, used_now, limit_now))
-                            answer_bubble.setText("")
-                            used_model = str((data or {}).get("model", "") or "")
-                            used_label = next((label for mid, label, _ in self._ai_model_catalog() if mid == used_model), used_model)
-                            model_caption.setText("• " + used_label if used_label else "")
-                            model_caption.setVisibility(View.VISIBLE if used_label and not meta.get("local") else View.GONE)
-                            persist_session(); refresh_session_drawer()
-                            reveal_answer(answer_bubble)
-                            if not meta.get("local"):
-                                history.append({"role": "assistant", "content": answer})
-                                persist_session()
-                                refresh_full_history()
-                            typewriter_reveal(answer, lambda: show_actions(answer, meta))
+                                self._ai_post(prompt, image_base64=attachment_image, history=history[:-1], callback=finished, activity=activity)
                         except Exception as exc:
-                            try:
-                                stop_typing_pulse()
-                                answer_bubble.setText("⚠️ " + str(exc))
-                                reveal_answer(answer_bubble)
-                            except Exception: pass
-                    self._ai_run_ui(activity, update)
-                try:
-                    if agent_meta is not None and "local" in agent_meta:
-                        finished({"reply":str(agent_meta.get("local","")),"_agent":agent_meta}, None)
-                    elif agent_meta is not None and agent_meta.get("prompt"):
-                        status_label.setText(str(agent_meta.get("status","📜 Читаю чат...")))
-                        self._ai_post(agent_meta["prompt"], image_base64=agent_meta.get("image_base64", "") or attachment_image, history=history[:-1], callback=finished, activity=activity, system_prompt=agent_meta.get("system"), audio_base64=agent_meta.get("audio_base64", ""), audio_mime=agent_meta.get("audio_mime", "audio/ogg"))
-                    else:
-                        self._ai_post(prompt, image_base64=attachment_image, history=history[:-1], callback=finished, activity=activity)
+                            finished(None, "⚠️ " + str(exc))
+                    except Exception as exc:
+                        try:
+                            self._toast('Не удалось отправить запрос: ' + str(exc), error=True)
+                        except Exception:
+                            pass
                 except Exception as exc:
-                    finished(None, "⚠️ " + str(exc))
+                    try:
+                        self._toast('Не удалось отправить запрос: ' + str(exc), error=True)
+                    except Exception:
+                        pass
 
             class SendOnEditorAction(dynamic_proxy(EditorActionListener)):
                 def onEditorAction(self_cb, view, action_id, event):
@@ -3176,7 +3200,7 @@ class CoreAI:
                 profanity_button.setText("🤬 Матерный режим: " + ("ВКЛ" if enabled else "ВЫКЛ"))
                 background = Shape()
                 background.setShape(Shape.RECTANGLE)
-                background.setColor(_i32(0xFF17483F if enabled else 0xFF15313A))
+                background.setColor(jint(_i32(0xFF17483F if enabled else 0xFF15313A)))
                 background.setCornerRadius(float(dp(16)))
                 background.setStroke(dp(1), _i32(0xFF00D2B8 if enabled else 0xFF386B7D))
                 profanity_button.setBackground(background)
@@ -3505,7 +3529,7 @@ class CoreAI:
                 self._ai_capture_base_overlay = None
                 self._toast("Фрагмент добавлен к запросу")
                 return
-            sheet=LinearLayout(activity); sheet.setOrientation(LinearLayout.VERTICAL); sheet.setPadding(int(14*density),int(14*density),int(14*density),int(14*density)); bg=GradientDrawable(); bg.setColor(_i32(0xF51B1C28)); bg.setCornerRadii([24*density,24*density,24*density,24*density,0,0,0,0]); sheet.setBackground(bg)
+            sheet=LinearLayout(activity); sheet.setOrientation(LinearLayout.VERTICAL); sheet.setPadding(int(14*density),int(14*density),int(14*density),int(14*density)); bg=GradientDrawable(); bg.setColor(jint(_i32(0xF51B1C28))); bg.setCornerRadii([24*density,24*density,24*density,24*density,0,0,0,0]); sheet.setBackground(bg)
             preview=ImageView(activity); preview.setImageBitmap(crop); preview.setScaleType(ImageView.ScaleType.FIT_CENTER); sheet.addView(preview,LinearLayout.LayoutParams(-1,int(112*density)))
             chips=LinearLayout(activity); chips.setOrientation(LinearLayout.HORIZONTAL)
             field=Edit(activity); field.setHint("Задайте вопрос по фрагменту…"); field.setTextColor(Color.WHITE); field.setHintTextColor(_i32(0xFF9999A5)); field.setSingleLine(True)
