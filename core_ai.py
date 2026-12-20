@@ -16,7 +16,17 @@ import client_utils
 from java import jint, jclass, dynamic_proxy
 
 def _i32(c):
-    c = int(c) & 0xFFFFFFFF
+    # pyjnius may return jint as a boxed Java value; unwrap before Python int().
+    try:
+        if hasattr(c, "value"):
+            c = c.value
+    except Exception:
+        pass
+    try:
+        c = int(c)
+    except TypeError:
+        c = int(str(c))
+    c &= 0xFFFFFFFF
     return c - 0x100000000 if c >= 0x80000000 else c
 
 def _ai_safe_add_view(parent, *args):
@@ -1664,6 +1674,77 @@ class CoreAI:
         except Exception:
             self._ai_neon_frame = None
 
+    def _ai_load_gallery_uri(self, activity, uri):
+        stream = None
+        try:
+            if activity is None or uri is None:
+                return False
+            overlay = getattr(self, "_ai_chat_overlay", None)
+            callback = getattr(self, "_ai_gallery_result_callback", None)
+            if overlay is None or callback is None or overlay.getParent() is None:
+                self._toast("Окно ИИ уже закрыто — откройте его и выберите изображение снова")
+                return False
+            resolver = activity.getContentResolver()
+            BitmapFactory = jclass("android.graphics.BitmapFactory")
+            options = jclass("android.graphics.BitmapFactory$Options")()
+            options.inJustDecodeBounds = True
+            stream = resolver.openInputStream(uri)
+            BitmapFactory.decodeStream(stream, None, options)
+            try: stream.close()
+            except Exception: pass
+            stream = None
+            width, height = int(options.outWidth), int(options.outHeight)
+            if width <= 0 or height <= 0:
+                raise ValueError("Формат изображения не распознан")
+            sample = 1
+            while max(width // sample, height // sample) > 2048:
+                sample *= 2
+            options.inJustDecodeBounds = False
+            options.inSampleSize = sample
+            stream = resolver.openInputStream(uri)
+            bitmap = BitmapFactory.decodeStream(stream, None, options)
+            if bitmap is None:
+                raise ValueError("Не удалось прочитать выбранное изображение")
+            callback(bitmap)
+            return True
+        except Exception as exc:
+            self._toast("Не удалось загрузить изображение: " + str(exc)[:120], error=True)
+            return False
+        finally:
+            if stream is not None:
+                try: stream.close()
+                except Exception: pass
+
+    def _ai_on_activity_result(self, request_code, result_code, data, activity=None):
+        try:
+            if int(request_code) != int(getattr(self, "_ai_pending_gallery_request", -1)):
+                return False
+            self._ai_pending_gallery_request = None
+            self._ai_pending_gallery_overlay = None
+            if int(result_code) != -1 or data is None:
+                return True
+            activity = activity or getattr(self, "_ai_pending_gallery_activity", None) or self._get_active_activity()[0]
+            uri = data.getData()
+            if uri is not None:
+                self._ai_load_gallery_uri(activity, uri)
+            return True
+        except Exception as exc:
+            self._toast("Не удалось получить выбранный файл: " + str(exc)[:100], error=True)
+            return True
+
+    def onActivityResult(self, *args):
+        try:
+            if len(args) >= 4:
+                return self._ai_on_activity_result(args[-3], args[-2], args[-1], args[0])
+            if len(args) == 3:
+                return self._ai_on_activity_result(args[0], args[1], args[2])
+        except Exception:
+            pass
+        return False
+
+    def on_activity_result(self, *args):
+        return self.onActivityResult(*args)
+
     def _ai_open_chat(self, activity=None, initial_prompt=""):
         try:
             activity = activity or self._get_active_activity()[0]
@@ -1705,6 +1786,7 @@ class CoreAI:
             RectF = jclass("android.graphics.RectF")
             Bitmap = jclass("android.graphics.Bitmap")
             BitmapDrawable = jclass("android.graphics.drawable.BitmapDrawable")
+            PorterDuff = jclass("android.graphics.PorterDuff")
             GradientDrawable = jclass("android.graphics.drawable.GradientDrawable")
             TypedValue = jclass("android.util.TypedValue")
             TextWatcher = jclass("android.text.TextWatcher")
@@ -1790,7 +1872,7 @@ class CoreAI:
                     outer = GradientDrawable()
                     outer.setShape(GradientDrawable.RECTANGLE)
                     outer.setOrientation(Orientation.TL_BR)
-                    outer.setColors(self._to_int_arr([jint(_i32(0x4500D2B8)), jint(_i32(0x35FFFFFF)), jint(_i32(0x459D4EDD))]))
+                    outer.setColors(self._to_int_arr([_i32(0x4500D2B8), _i32(0x35FFFFFF), _i32(0x459D4EDD)]))
                     outer.setCornerRadius(float(dp(29)))
                     inner = GradientDrawable()
                     inner.setShape(GradientDrawable.RECTANGLE)
@@ -1831,6 +1913,10 @@ class CoreAI:
                     line(15, 4, 20, 4); line(20, 4, 20, 9)
                     line(20, 15, 20, 20); line(20, 20, 15, 20)
                     line(9, 20, 4, 20); line(4, 20, 4, 15)
+                elif kind == "photo":
+                    canvas.drawRoundRect(RectF(3.5, 5.0, 20.5, 19.0), 2.0, 2.0, paint)
+                    canvas.drawCircle(8.5, 9.5, 1.5, paint)
+                    line(5, 17, 10, 12); line(10, 12, 13, 15); line(13, 15, 16, 12); line(16, 12, 19, 16)
                 elif kind == "gear":
                     import math
                     for idx in range(8):
@@ -2023,7 +2109,7 @@ class CoreAI:
             star_path = jclass("android.graphics.Path")()
             star_paint = Paint(Paint.ANTI_ALIAS_FLAG)
             star_paint.setColor(jint(_i32(0xFF00D2B8)))
-            star_paint.setShader(jclass("android.graphics.LinearGradient")(0.0, 0.0, float(star_size), float(star_size), self._to_int_arr([jint(_i32(0xFF00D2B8)), jint(_i32(0xFF9D4EDD)), jint(_i32(0xFF3B82F6))]), None, jclass("android.graphics.Shader$TileMode").CLAMP))
+            star_paint.setShader(jclass("android.graphics.LinearGradient")(0.0, 0.0, float(star_size), float(star_size), self._to_int_arr([_i32(0xFF00D2B8), _i32(0xFF9D4EDD), _i32(0xFF3B82F6)]), None, jclass("android.graphics.Shader$TileMode").CLAMP))
             star_paint.setStyle(Paint.Style.FILL)
             star_center = star_size / 2.0
             star_inner = star_size * 0.14
@@ -2121,14 +2207,66 @@ class CoreAI:
             self._ai_attachment_image = ""
             def attach_capture(bitmap):
                 try:
+                    width, height = int(bitmap.getWidth()), int(bitmap.getHeight())
+                    factor = min(1.0, 1024.0 / max(width, height))
+                    if factor < 1.0:
+                        bitmap = Bitmap.createScaledBitmap(bitmap, max(1, int(width * factor)), max(1, int(height * factor)), True)
                     output = jclass("java.io.ByteArrayOutputStream")()
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 78, output)
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output)
                     self._ai_attachment_image = base64.b64encode(bytes(output.toByteArray())).decode("ascii")
                     attachment_preview.setImageBitmap(bitmap)
                     attachment_row.setVisibility(View.VISIBLE)
                 except Exception as exc:
-                    self._toast("Не удалось прикрепить выделение: " + str(exc)[:100])
+                    self._toast("Не удалось прикрепить изображение: " + str(exc)[:100])
             self._ai_attach_capture_callback = attach_capture
+            self._ai_gallery_activity = activity
+            self._ai_gallery_result_callback = attach_capture
+
+            def choose_gallery():
+                try:
+                    launcher = getattr(self, "_ai_picker_launcher", None)
+                    if launcher is not None and getattr(self, "_ai_picker_activity", None) is activity:
+                        launcher.launch("image/*")
+                        return
+                    try:
+                        registry = activity.getActivityResultRegistry()
+                        ActivityResultCallback = jclass("androidx.activity.result.ActivityResultCallback")
+                        GetContent = jclass("androidx.activity.result.contract.ActivityResultContracts$GetContent")
+                        owner = self
+                        class GalleryResult(dynamic_proxy(ActivityResultCallback)):
+                            def onActivityResult(self_cb, uri):
+                                if uri is not None:
+                                    owner._ai_load_gallery_uri(activity, uri)
+                        launcher = registry.register("nullcore-ai-gallery-%s" % id(self), GetContent(), GalleryResult())
+                        self._ai_picker_launcher = launcher
+                        self._ai_picker_activity = activity
+                        launcher.launch("image/*")
+                        return
+                    except Exception:
+                        pass
+                    Intent = jclass("android.content.Intent")
+                    intent = Intent(Intent.ACTION_GET_CONTENT)
+                    intent.setType("image/*")
+                    intent.addCategory(Intent.CATEGORY_OPENABLE)
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    chooser = Intent.createChooser(intent, "Выберите изображение")
+                    self._ai_pending_gallery_activity = activity
+                    self._ai_pending_gallery_overlay = overlay
+                    self._ai_pending_gallery_request = 9147
+                    activity.startActivityForResult(chooser, 9147)
+                except Exception as first_exc:
+                    try:
+                        Intent = jclass("android.content.Intent")
+                        intent = Intent(Intent.ACTION_PICK, jclass("android.provider.MediaStore$Images$Media").EXTERNAL_CONTENT_URI)
+                        intent.setType("image/*")
+                        self._ai_pending_gallery_activity = activity
+                        self._ai_pending_gallery_overlay = overlay
+                        self._ai_pending_gallery_request = 9147
+                        activity.startActivityForResult(intent, 9147)
+                    except Exception as exc:
+                        self._toast("Не удалось открыть галерею: " + str(exc or first_exc)[:120], error=True)
+
+            self._ai_choose_gallery = choose_gallery
             attachment_close.setOnClickListener(self._ai_click_listener(lambda: (setattr(self, "_ai_attachment_image", ""), attachment_row.setVisibility(View.GONE))))
             spring_button(attachment_close)
 
@@ -2188,6 +2326,7 @@ class CoreAI:
             mini_menu.setBackground(shape(0xF214171F, 18, 0x38FFFFFF, 1))
             mini_menu.setElevation(float(dp(8)))
             menu_actions = (("crop", "Выделить экран", lambda: self._ai_select_screen(activity)),
+                            ("photo", "Фото / файл", lambda: choose_gallery()),
                             ("gear", "Настройки Володи", lambda: self._ai_settings(activity)))
             for kind, label, action in menu_actions:
                 row = LinearLayout(activity)
@@ -2925,7 +3064,7 @@ class CoreAI:
                 send_bg = GradientDrawable()
                 send_bg.setShape(GradientDrawable.OVAL)
                 if enabled:
-                    send_bg.setColors(self._to_int_arr([jint(_i32(0xFF00D2B8)), jint(_i32(0xFF2563EB))]))
+                    send_bg.setColors(self._to_int_arr([_i32(0xFF00D2B8), _i32(0xFF2563EB)]))
                     send_bg.setOrientation(Orientation.TL_BR)
                 else:
                     send_bg.setColor(jint(_i32(0xFF252A35)))
@@ -3094,7 +3233,46 @@ class CoreAI:
 
             def close_overlay():
                 self._ai_close_sheet(activity, overlay)
-            gesture = {"x": 0.0, "y": 0.0, "moved": False, "valid": False}
+            gesture = {"x": 0.0, "y": 0.0, "last_x": 0.0, "last_y": 0.0, "moved": False, "valid": False, "lasso": False, "points": [], "path": None, "canvas": None, "draw_bitmap": None}
+            touch_layer = View(activity)
+            touch_layer.setBackgroundColor(jint(_i32(0x00000000)))
+            touch_layer.setClickable(False)
+            touch_layer.setFocusable(False)
+            touch_layer.setVisibility(View.GONE)
+            gesture["touch_layer"] = touch_layer
+            glow_paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            glow_paint.setColor(jint(_i32(0x8800D2B8)))
+            glow_paint.setStyle(Paint.Style.STROKE)
+            glow_paint.setStrokeWidth(float(dp(14)))
+            glow_paint.setStrokeCap(Paint.Cap.ROUND)
+            glow_paint.setStrokeJoin(Paint.Join.ROUND)
+            trail_paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            trail_paint.setColor(jint(_i32(0xFF9BFFF4)))
+            trail_paint.setStyle(Paint.Style.STROKE)
+            trail_paint.setStrokeWidth(float(dp(3)))
+            trail_paint.setStrokeCap(Paint.Cap.ROUND)
+            trail_paint.setStrokeJoin(Paint.Join.ROUND)
+            selection_paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            selection_paint.setColor(jint(_i32(0xFFE8FFFC)))
+            selection_paint.setStyle(Paint.Style.STROKE)
+            selection_paint.setStrokeWidth(float(dp(2)))
+            selection_paint.setShadowLayer(float(dp(10)), 0.0, 0.0, jint(_i32(0xFF00D2B8)))
+            def ensure_lasso_layer():
+                width, height = max(1, int(screen_w)), max(1, int(screen_h))
+                try:
+                    current = gesture.get("draw_bitmap")
+                    if current is None or int(current.getWidth()) != width or int(current.getHeight()) != height:
+                        gesture["draw_bitmap"] = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        gesture["canvas"] = Canvas(gesture["draw_bitmap"])
+                        touch_layer.setBackground(BitmapDrawable(activity.getResources(), gesture["draw_bitmap"]))
+                except Exception:
+                    pass
+                touch_layer.setVisibility(View.VISIBLE)
+                touch_layer.bringToFront()
+                def front_capsule():
+                    try: capsule.bringToFront()
+                    except Exception: pass
+                touch_layer.post(self._ai_runnable(front_capsule))
             class OverlayGesture(dynamic_proxy(TouchListener)):
                 def onTouch(self_cb, view, event):
                     try:
@@ -3102,28 +3280,77 @@ class CoreAI:
                         capsule_rect = jclass("android.graphics.Rect")()
                         capsule.getGlobalVisibleRect(capsule_rect)
                         if action == MotionEvent.ACTION_DOWN:
-                            gesture.update(x=x, y=y, moved=False, valid=(not fullscreen_state["value"] and y < capsule_rect.top))
-                            return gesture["valid"]
+                            valid = not fullscreen_state["value"] and y < float(capsule_rect.top)
+                            gesture.update(x=x, y=y, last_x=x, last_y=y, moved=False, valid=valid, lasso=False, points=[(x, y)], path=jclass("android.graphics.Path")())
+                            if not valid:
+                                return False
+                            ensure_lasso_layer()
+                            return True
                         if action == MotionEvent.ACTION_MOVE and gesture["valid"]:
-                            if abs(x - gesture["x"]) + abs(y - gesture["y"]) > dp(16): gesture["moved"] = True
+                            dx, dy = x - gesture["x"], y - gesture["y"]
+                            if not gesture["moved"] and (dx * dx + dy * dy) > float(dp(9) ** 2):
+                                gesture["moved"] = True
+                                gesture["lasso"] = True
+                                gesture["path"].moveTo(float(gesture["x"]), float(gesture["y"]))
+                            if gesture["lasso"]:
+                                gesture["points"].append((x, y))
+                                gesture["path"].lineTo(x, y)
+                                drawing_canvas = gesture.get("canvas")
+                                if drawing_canvas is not None:
+                                    drawing_canvas.drawColor(Color.TRANSPARENT, jclass("android.graphics.PorterDuff$Mode").CLEAR)
+                                    drawing_canvas.drawPath(gesture["path"], glow_paint)
+                                    drawing_canvas.drawPath(gesture["path"], trail_paint)
+                                touch_layer.invalidate()
+                            gesture["last_x"], gesture["last_y"] = x, y
                             return True
                         if action in (MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL) and gesture["valid"]:
-                            if action == MotionEvent.ACTION_UP and gesture["moved"]:
+                            was_lasso = bool(gesture["lasso"] and action == MotionEvent.ACTION_UP)
+                            if was_lasso:
+                                gesture["points"].append((x, y))
                                 overlay.setAlpha(0.0)
-                                try: bitmap = self._ai_capture_screen(decor)
-                                finally: overlay.setAlpha(1.0)
-                                self._ai_capture_base_overlay = overlay
-                                self._ai_show_lasso(activity, bitmap)
+                                try:
+                                    bitmap = self._ai_capture_screen(decor)
+                                finally:
+                                    overlay.setAlpha(1.0)
+                                xs = [p[0] for p in gesture["points"]]
+                                ys = [p[1] for p in gesture["points"]]
+                                selection = jclass("android.graphics.RectF")(max(0.0, min(xs)), max(0.0, min(ys)), min(float(screen_w), max(xs)), min(float(screen_h), max(ys)))
+                                if selection.width() >= dp(12) and selection.height() >= dp(12):
+                                    try:
+                                        drawing_canvas = gesture.get("canvas")
+                                        if drawing_canvas is not None:
+                                            drawing_canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                                            drawing_canvas.drawRoundRect(selection, float(dp(12)), float(dp(12)), glow_paint)
+                                            drawing_canvas.drawRoundRect(selection, float(dp(12)), float(dp(12)), selection_paint)
+                                            touch_layer.invalidate()
+                                            touch_layer.setAlpha(0.55)
+                                            touch_layer.animate().alpha(1.0).setDuration(90).withLayer().start()
+                                    except Exception:
+                                        pass
+                                    self._ai_capture_base_overlay = overlay
+                                    factor = float(getattr(self, "_ai_capture_scale", 1.0))
+                                    class FinishInlineLasso(dynamic_proxy(jclass("java.lang.Runnable"))):
+                                        def run(self_end):
+                                            try: self._ai_finish_lasso(activity, bitmap, touch_layer, selection, factor)
+                                            except Exception as exc: self._toast("Не удалось добавить выделение: " + str(exc), error=True)
+                                    touch_layer.postDelayed(FinishInlineLasso(), 170)
                             elif action == MotionEvent.ACTION_UP:
                                 self._ai_close_sheet(activity, overlay)
+                            gesture.update(valid=False, lasso=False, moved=False, points=[])
+                            try:
+                                if touch_layer.getParent() is not None:
+                                    touch_layer.setVisibility(View.GONE)
+                            except Exception: pass
                             return True
                     except Exception as e:
-                        try:
-                            self._toast("Ошибка жеста AI-окна: " + str(e), error=True)
-                        except Exception:
-                            pass
+                        try: self._toast("Ошибка жеста AI-окна: " + str(e), error=True)
+                        except Exception: pass
+                        try: touch_layer.setVisibility(View.GONE)
+                        except Exception: pass
+                        gesture.update(valid=False, lasso=False, moved=False)
                         return False
                     return False
+            _safe_add(overlay, touch_layer, FrameLayout.LayoutParams(-1, -1))
             overlay.setOnTouchListener(OverlayGesture())
             class BackKey(dynamic_proxy(KeyListener)):
                 def onKey(self_cb, view, key_code, event):
@@ -3926,6 +4153,15 @@ class CoreAI:
                         return
                     owner._ai_lifecycle_activity = activity
                     owner._ai_app_foreground = True
+                    pending_overlay = getattr(owner, "_ai_pending_gallery_overlay", None)
+                    if pending_overlay is not None:
+                        try:
+                            if pending_overlay.getParent() is None:
+                                owner._ai_pending_gallery_overlay = None
+                                owner._ai_pending_gallery_activity = None
+                                owner._ai_pending_gallery_request = None
+                        except Exception:
+                            pass
                     if bool(owner.get_setting("nc_ai_always_listen", False)):
                         owner._ai_start_speech(activity, None, always_listen=True)
                 def onActivitySaveInstanceState(self_cb, activity, state): pass
