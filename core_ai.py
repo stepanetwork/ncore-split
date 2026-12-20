@@ -1898,7 +1898,7 @@ class CoreAI:
             star_canvas = Canvas(star_bitmap)
             star_path = jclass("android.graphics.Path")()
             star_paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            star_paint.setColor(_i32(0xFF69A7FF))
+            star_paint.setColor(jint(_i32(0xFF69A7FF)))
             star_paint.setStyle(Paint.Style.FILL)
             star_center = star_size / 2.0
             star_inner = star_size * 0.14
@@ -3376,7 +3376,7 @@ class CoreAI:
         marker = Paint(Paint.ANTI_ALIAS_FLAG)
         marker.setColor(jint(_i32(0xFF9BFFF4)))
         marker.setStyle(Paint.Style.FILL)
-        marker.setShadowLayer(12.0 * density, 0.0, 0.0, _i32(0xFF00E8D0))
+        marker.setShadowLayer(12.0 * density, 0.0, 0.0, jint(_i32(0xFF00E8D0)))
         def redraw_lasso():
             drawing_canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
             if points and rect_state["free"]:
