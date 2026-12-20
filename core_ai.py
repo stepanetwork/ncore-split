@@ -1454,8 +1454,11 @@ class CoreAI:
                             elif state["shown"]:
                                 owner._ai_remove_edge_drop()
                             state["armed"] = False
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        try:
+                            owner._toast("Ошибка жеста AI-капсулы: " + str(e), error=True)
+                        except Exception:
+                            pass
                     result = delegate("dispatchTouchEvent", event)
                     if close_capsule:
                         try:
@@ -1860,9 +1863,9 @@ class CoreAI:
             capsule.setMinimumHeight(dp(60))
             capsule.setClipToOutline(True)
             capsule.setAlpha(0.0)
-            capsule.setTranslationY(float(dp(90)))
-            capsule.setScaleX(0.94)
-            capsule.setScaleY(0.94)
+            capsule.setTranslationY(float(dp(95)))
+            capsule.setScaleX(0.92)
+            capsule.setScaleY(0.92)
             overlay.addView(capsule, FrameLayout.LayoutParams(-1, dp(60), Gravity.BOTTOM | Gravity.LEFT | Gravity.RIGHT))
 
             header = LinearLayout(activity)
@@ -1890,11 +1893,29 @@ class CoreAI:
             add_top_action("◌", lambda: toggle_temporary_chat(), 34)
             add_top_action("H", lambda: self._toast("Профиль и тариф"), 34, 0xFFFFFFFF)
             add_top_action("✕", lambda: self._ai_close_sheet(activity, overlay), 34, 0xFFBFC3CC)
-            welcome_star = TextView(activity)
-            welcome_star.setText("✦")
-            welcome_star.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48)
-            welcome_star.setTextColor(_i32(0xFF69A7FF))
-            welcome_star.setGravity(Gravity.CENTER)
+            star_size = max(2, int(dp(72)))
+            star_bitmap = Bitmap.createBitmap(max(2, int(star_size)), max(2, int(star_size)), Bitmap.Config.ARGB_8888)
+            star_canvas = Canvas(star_bitmap)
+            star_path = jclass("android.graphics.Path")()
+            star_paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            star_paint.setColor(_i32(0xFF69A7FF))
+            star_paint.setStyle(Paint.Style.FILL)
+            star_center = star_size / 2.0
+            star_inner = star_size * 0.14
+            star_outer = star_size * 0.47
+            star_path.moveTo(float(star_center), float(star_center - star_outer))
+            star_path.lineTo(float(star_center + star_inner), float(star_center - star_inner))
+            star_path.lineTo(float(star_center + star_outer), float(star_center))
+            star_path.lineTo(float(star_center + star_inner), float(star_center + star_inner))
+            star_path.lineTo(float(star_center), float(star_center + star_outer))
+            star_path.lineTo(float(star_center - star_inner), float(star_center + star_inner))
+            star_path.lineTo(float(star_center - star_outer), float(star_center))
+            star_path.lineTo(float(star_center - star_inner), float(star_center - star_inner))
+            star_path.close()
+            star_canvas.drawPath(star_path, star_paint)
+            welcome_star = ImageView(activity)
+            welcome_star.setImageBitmap(star_bitmap)
+            welcome_star.setScaleType(ImageView.ScaleType.FIT_CENTER)
             welcome_star.setLayerType(View.LAYER_TYPE_HARDWARE, None)
             welcome_title = TextView(activity)
             first_name = ""
@@ -2604,23 +2625,35 @@ class CoreAI:
                 except Exception as exc:
                     self._toast("Не удалось изменить режим карточки: " + str(exc), error=True)
 
-            fullscreen_button.setOnClickListener(self._ai_click_listener(lambda: set_fullscreen(not fullscreen_state["value"])))
-            def enter_full_chat():
-                if history:
-                    expand_sheet()
-                    set_fullscreen(True)
-                else:
-                    set_fullscreen(True)
-                    welcome_block.setVisibility(View.VISIBLE)
-                    mode_row.setVisibility(View.VISIBLE)
-                welcome_block.setAlpha(0.0); welcome_block.setTranslationY(float(dp(18)))
-                welcome_block.animate().alpha(1.0).translationY(0.0).setStartDelay(70).setDuration(260).withLayer().start()
-                welcome_star.setScaleX(0.6); welcome_star.setScaleY(0.6); welcome_star.setRotation(-18.0)
-                welcome_star.animate().scaleX(1.0).scaleY(1.0).rotation(0.0).setStartDelay(70).setDuration(420).withLayer().start()
+            def toggle_fullscreen():
                 try:
-                    glow.setVisibility(View.VISIBLE); glow.setAlpha(0.75); glow.setTranslationY(0.0)
-                    glow.setBackground(GradientDrawable(Orientation.BOTTOM_TOP, self._to_int_arr([_i32(0xFF090B0F), _i32(0xFF101B3A), _i32(0xFF1D3478)])))
-                except Exception: pass
+                    if fullscreen_state["value"]:
+                        set_fullscreen(False)
+                    else:
+                        _ai_expand_fullscreen()
+                except Exception as e:
+                    self._toast("Не удалось развернуть полноэкранный чат: " + str(e), error=True)
+            fullscreen_button.setOnClickListener(self._ai_click_listener(toggle_fullscreen))
+            def _ai_expand_fullscreen():
+                try:
+                    if history:
+                        expand_sheet()
+                        set_fullscreen(True)
+                    else:
+                        set_fullscreen(True)
+                        welcome_block.setVisibility(View.VISIBLE)
+                        mode_row.setVisibility(View.VISIBLE)
+                    welcome_block.setAlpha(0.0); welcome_block.setTranslationY(float(dp(18)))
+                    welcome_block.animate().alpha(1.0).translationY(0.0).setStartDelay(70).setDuration(260).withLayer().start()
+                    welcome_star.setScaleX(0.6); welcome_star.setScaleY(0.6); welcome_star.setRotation(-18.0)
+                    welcome_star.animate().scaleX(1.0).scaleY(1.0).rotation(0.0).setStartDelay(70).setDuration(420).withLayer().start()
+                    try:
+                        glow.setVisibility(View.VISIBLE); glow.setAlpha(0.75); glow.setTranslationY(0.0)
+                        glow.setBackground(GradientDrawable(Orientation.BOTTOM_TOP, self._to_int_arr([_i32(0xFF090B0F), _i32(0xFF101B3A), _i32(0xFF1D3478)])))
+                    except Exception:
+                        pass
+                except Exception as e:
+                    self._toast("Не удалось развернуть полноэкранный чат: " + str(e), error=True)
             def set_agent_mode(enabled):
                 self.set_setting("nc_ai_agent_mode", bool(enabled))
                 chat_mode_pill.setBackground(shape(0xFF292A2E if not enabled else 0x00000000, 22, 0x5538383D if not enabled else 0x00000000, 1 if not enabled else 0))
@@ -2825,7 +2858,11 @@ class CoreAI:
                             elif action == MotionEvent.ACTION_UP:
                                 self._ai_close_sheet(activity, overlay)
                             return True
-                    except Exception:
+                    except Exception as e:
+                        try:
+                            self._toast("Ошибка жеста AI-окна: " + str(e), error=True)
+                        except Exception:
+                            pass
                         return False
                     return False
             overlay.setOnTouchListener(OverlayGesture())
@@ -2851,7 +2888,7 @@ class CoreAI:
             self._ai_history_runtime = history
             self._ai_glow_view = glow
             self._ai_open_dialog = True
-            self._ai_expand_callback = lambda: enter_full_chat()
+            self._ai_expand_callback = lambda: _ai_expand_fullscreen()
             self._ai_last_kb_h = 0
             self._ai_keyboard_active = False
             def apply_keyboard_lift(animate=True):
@@ -2924,8 +2961,14 @@ class CoreAI:
                 keyboard_observer.addOnGlobalLayoutListener(keyboard_listener)
                 self._ai_keyboard_observer, self._ai_keyboard_listener = keyboard_observer, keyboard_listener
             except Exception: pass
-            Overshoot = jclass("android.view.animation.OvershootInterpolator")
-            capsule.animate().translationY(0.0).scaleX(1.0).scaleY(1.0).alpha(1.0).setInterpolator(Overshoot(0.85)).setDuration(280).withLayer().start()
+            def animate_capsule_entrance():
+                Overshoot = jclass("android.view.animation.OvershootInterpolator")
+                capsule.animate().alpha(1.0).translationY(0.0).scaleX(1.0).scaleY(1.0).setInterpolator(Overshoot(0.85)).setDuration(300).withLayer().start()
+            Runnable = jclass("java.lang.Runnable")
+            class CapsuleEntrance(dynamic_proxy(Runnable)):
+                def run(self_cb):
+                    animate_capsule_entrance()
+            capsule.post(CapsuleEntrance())
             try:
                 glow.setLayerType(View.LAYER_TYPE_HARDWARE, None)
                 glow.setVisibility(View.VISIBLE)
@@ -3091,13 +3134,15 @@ class CoreAI:
         end_action = self._ai_runnable(finish_close)
         try:
             Decelerate = jclass("android.view.animation.DecelerateInterpolator")
+            density = float(activity.getResources().getDisplayMetrics().density) if activity is not None else 1.0
+            exit_y = float(95.0 * density)
             if capsule is not None:
-                exit_anim = capsule.animate().translationY(float(90.0 * float(activity.getResources().getDisplayMetrics().density if activity is not None else 1.0))).alpha(0.0).setInterpolator(Decelerate()).setDuration(180).withLayer()
+                exit_anim = capsule.animate().translationY(exit_y).alpha(0.0).setInterpolator(Decelerate()).setDuration(200).withLayer()
                 if card is not None:
-                    card.animate().translationY(float(90.0 * float(activity.getResources().getDisplayMetrics().density if activity is not None else 1.0))).alpha(0.0).setInterpolator(Decelerate()).setDuration(180).withLayer().start()
+                    card.animate().translationY(exit_y).alpha(0.0).setInterpolator(Decelerate()).setDuration(200).withLayer().start()
                 exit_anim.withEndAction(end_action).start()
             else:
-                overlay.animate().translationY(float(90.0 * float(activity.getResources().getDisplayMetrics().density if activity is not None else 1.0))).alpha(0.0).setInterpolator(Decelerate()).setDuration(180).withLayer().withEndAction(end_action).start()
+                overlay.animate().translationY(exit_y).alpha(0.0).setInterpolator(Decelerate()).setDuration(200).withLayer().withEndAction(end_action).start()
         except Exception:
             # If animation APIs fail, still schedule removal on the UI queue, never inline.
             self._ai_run_ui(activity, finish_close)
